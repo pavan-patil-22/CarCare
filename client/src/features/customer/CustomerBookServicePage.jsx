@@ -1,0 +1,385 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowRight, CalendarDays, CarFront, Check, Clock3, MapPin, Package } from "lucide-react";
+import { toast } from "sonner";
+import { LocationPickerMap } from "@/components/LocationPickerMap";
+import { Button, Card, EmptyState, ErrorBanner, Input, Loading, Select, Textarea } from "@/components/ui/primitives";
+import { formatCurrency } from "@/features/admin/constants";
+import { api } from "@/lib/api";
+import { BookingPackageDetails } from "./BookingPackageDetails";
+import { formatInspectionDate, formatInspectionWindow, inspectionWindow } from "./bookingSchedule";
+
+const steps = ["Vehicle & package", "Service address", "Inspection time", "Review booking"];
+const blankLocation = { label: "Home", formattedAddress: "", landmark: "", city: "", postalCode: "", lat: null, lng: null };
+const bookingLocation = (address) => Object.fromEntries(
+    Object.entries(blankLocation).map(([field, fallback]) => [field, address[field] ?? fallback])
+);
+const vehicleName = (vehicle) => [vehicle.makeName, vehicle.modelName, vehicle.registrationNumber].filter(Boolean).join(" · ");
+
+function PackageOptions({ packages, selected, select, showDetails }) {
+    if (!packages.length) {
+        return <p className="notice">No packages match this vehicle. Choose another vehicle to see its packages.</p>;
+    }
+
+    return (
+        <fieldset className="min-w-0">
+            <legend className="mb-3 text-sm font-semibold">Service package</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+                {packages.map((pkg) => (
+                    <div key={pkg.id} className={`min-w-0 rounded-lg border ${selected === pkg.id ? "border-primary bg-[#f2f6ff]" : "border-border"}`}>
+                        <label className="flex cursor-pointer items-start gap-3 p-4">
+                            <input type="radio" name="package" checked={selected === pkg.id} onChange={() => select(pkg.id)}
+                                className="mt-1 size-4 shrink-0 accent-primary" aria-label={pkg.name} />
+                            <span className="min-w-0">
+                                <span className="block break-words font-semibold">{pkg.name}</span>
+                                <span className="mt-1 block text-sm text-muted-foreground">{pkg.categoryName}</span>
+                                <span className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                                    <strong>{formatCurrency(pkg.basePrice, pkg.currency)}</strong>
+                                    <span className="text-muted-foreground">{pkg.estimatedDurationMinutes} min estimated</span>
+                                </span>
+                            </span>
+                        </label>
+                        <button type="button" className="text-link mx-4 mb-3 min-h-9 text-sm"
+                            aria-label={`View full package: ${pkg.name}`} onClick={() => showDetails(pkg)}>
+                            View full package
+                        </button>
+                    </div>
+                ))}
+            </div>
+        </fieldset>
+    );
+}
+
+function AddressStep({ addresses, savedAddress, form, update }) {
+    const updateLocation = (field, value) => update({ location: { ...form.location, [field]: value } });
+    const fields = [
+        ["label", "Address label", 40, "Home or office"],
+        ["landmark", "Landmark (optional)", 120, "Near a gate or landmark"],
+        ["city", "City", 80, ""],
+        ["postalCode", "Postal code", 20, ""]
+    ];
+
+    return (
+        <div className="grid gap-4">
+            {addresses.length > 0 && (
+                <div className="field">
+                    <label htmlFor="bk-address">Saved address</label>
+                    <Select id="bk-address" value={form.addressId} onChange={(event) => update({ addressId: event.target.value })}>
+                        {addresses.map((item) => (
+                            <option key={item.id} value={item.id}>{item.label}{item.isDefault ? " (Default)" : ""} — {item.formattedAddress}</option>
+                        ))}
+                        <option value="">Use a different address</option>
+                    </Select>
+                </div>
+            )}
+            {savedAddress ? (
+                <div className="flex gap-3 rounded-lg bg-muted p-4 text-sm">
+                    <MapPin size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                    <div className="min-w-0"><p className="font-semibold">{savedAddress.label}</p><p className="mt-1 break-words">{savedAddress.formattedAddress}</p></div>
+                </div>
+            ) : (
+                <>
+                    <div className="field">
+                        <label htmlFor="bk-addr-full">Full street address</label>
+                        <Input id="bk-addr-full" required minLength={3} maxLength={300}
+                            placeholder="House or flat number, street and locality" value={form.location.formattedAddress}
+                            onChange={(event) => updateLocation("formattedAddress", event.target.value)} />
+                    </div>
+                    <p className="text-sm text-muted-foreground">Search or drop a pin to show the inspector where to find the vehicle.</p>
+                    <LocationPickerMap value={form.location} onChange={(location) => update({ location })} />
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {fields.map(([field, label, maxLength, placeholder]) => (
+                            <div className="field" key={field}>
+                                <label htmlFor={`bk-${field}`}>{label}</label>
+                                <Input id={`bk-${field}`} maxLength={maxLength} placeholder={placeholder}
+                                    value={form.location[field]} onChange={(event) => updateLocation(field, event.target.value)} />
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap gap-x-5 gap-y-3 text-sm">
+                        <label className="inline-flex items-center gap-2">
+                            <input type="checkbox" className="accent-primary" checked={form.saveAddress}
+                                onChange={(event) => update({ saveAddress: event.target.checked })} /> Save this address
+                        </label>
+                        {form.saveAddress && (
+                            <label className="inline-flex items-center gap-2">
+                                <input type="checkbox" className="accent-primary" checked={form.setAsDefaultAddress}
+                                    onChange={(event) => update({ setAsDefaultAddress: event.target.checked })} /> Make this my default
+                            </label>
+                        )}
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}
+
+export function CustomerBookServicePage() {
+    const navigate = useNavigate();
+    const [data, setData] = useState(null);
+    const [loadError, setLoadError] = useState("");
+    const [error, setError] = useState("");
+    const [step, setStep] = useState(0);
+    const [details, setDetails] = useState(null);
+    const [schedule, setSchedule] = useState(null);
+    const [scheduleError, setScheduleError] = useState("");
+    const [scheduleRetry, setScheduleRetry] = useState(0);
+    const [submitting, setSubmitting] = useState(false);
+    const busy = useRef(false);
+    const stepHeading = useRef(null);
+    const shouldFocus = useRef(false);
+    const [form, setForm] = useState({
+        vehicleId: "", packageId: "", addressId: "", location: blankLocation,
+        saveAddress: false, setAsDefaultAddress: false, scheduledDate: "", timeSlot: "", customerNotes: ""
+    });
+    const update = (change) => setForm((previous) => ({ ...previous, ...change }));
+
+    const load = useCallback(async () => {
+        setLoadError("");
+        try {
+            const [vehicleResult, serviceResult, addressResult] = await Promise.all([
+                api.get("/customer/vehicles"), api.get("/public/services"), api.get("/customer/addresses")
+            ]);
+            const vehicles = vehicleResult.items ?? [];
+            const addresses = addressResult.items ?? [];
+            const primary = vehicles.find((vehicle) => vehicle.isPrimary) ?? vehicles[0];
+            const defaultAddress = addresses.find((address) => address.isDefault) ?? addresses[0];
+            setForm((previous) => ({ ...previous, vehicleId: primary?.id ?? "", addressId: defaultAddress?.id ?? "" }));
+            setData({ vehicles, packages: serviceResult.packages ?? [], addresses });
+        } catch (failure) {
+            setLoadError(failure.message);
+        }
+    }, []);
+
+    useEffect(() => { void load(); }, [load]);
+
+    useEffect(() => {
+        if (step !== 2) return;
+        const controller = new AbortController();
+        setSchedule(null);
+        setScheduleError("");
+        api.get("/customer/bookings/schedule", {
+            signal: controller.signal,
+            params: form.scheduledDate ? { date: form.scheduledDate } : undefined
+        }).then((result) => {
+            if (!controller.signal.aborted) setSchedule(result);
+        }).catch((failure) => {
+            if (!controller.signal.aborted) setScheduleError(failure.message);
+        });
+        return () => controller.abort();
+    }, [step, form.scheduledDate, scheduleRetry]);
+
+    useEffect(() => {
+        if (shouldFocus.current) {
+            shouldFocus.current = false;
+            window.scrollTo(0, 0);
+            stepHeading.current?.focus({ preventScroll: true });
+        }
+    }, [step]);
+
+    if (loadError) return <ErrorBanner message={loadError} onRetry={() => void load()} />;
+    if (!data) return <Loading label="Preparing booking…" />;
+    const { vehicles, packages, addresses } = data;
+
+    if (!vehicles.length) {
+        return <EmptyState icon={CarFront} title="Add a vehicle first" description="Save a vehicle before requesting an inspection."
+            action={<Button asChild><Link to="/customer/my-vehicles">Go to My Vehicles</Link></Button>} />;
+    }
+    if (!packages.length) {
+        return <EmptyState icon={Package} title="No service packages available" description="Check back when packages are published." />;
+    }
+
+    const vehicle = vehicles.find((item) => item.id === form.vehicleId);
+    const compatiblePackages = packages.filter((pkg) => pkg.vehicleCategories.includes(vehicle?.vehicleCategory));
+    const selectedPackage = compatiblePackages.find((pkg) => pkg.id === form.packageId);
+    const savedAddress = addresses.find((item) => item.id === form.addressId);
+    const location = savedAddress ? bookingLocation(savedAddress) : form.location;
+
+    const goTo = (next, message = "") => {
+        if (next !== step) shouldFocus.current = true;
+        setError(message);
+        setStep(next);
+    };
+
+    const submit = async (event) => {
+        event.preventDefault();
+        if (busy.current) return;
+        if (step === 0 && !selectedPackage) return setError("Choose a service package to continue.");
+        if (step === 1 && (
+            !Number.isFinite(location.lat) || !Number.isFinite(location.lng) ||
+            Math.abs(location.lat) > 90 || Math.abs(location.lng) > 180
+        )) return setError("Search for the address or pin the service location on the map.");
+        if (step === 2) {
+            if (!schedule?.slots.some((slot) => slot.value === form.timeSlot && slot.selectable)) {
+                return setError("Choose an available inspection time.");
+            }
+            update({ scheduledDate: schedule.date });
+        }
+        if (step < steps.length - 1) return goTo(step + 1);
+
+        busy.current = true;
+        setSubmitting(true);
+        setError("");
+        try {
+            const result = await api.post("/customer/bookings", {
+                ...form,
+                location,
+                saveAddress: !savedAddress && form.saveAddress,
+                setAsDefaultAddress: !savedAddress && form.saveAddress && form.setAsDefaultAddress
+            });
+            toast.success(result.message);
+            navigate("/customer/my-bookings", { replace: true });
+        } catch (failure) {
+            if (failure.code === "INVALID_SCHEDULE") {
+                update({ timeSlot: "" });
+                goTo(2, failure.message);
+            } else {
+                setError(failure.message);
+            }
+        } finally {
+            busy.current = false;
+            setSubmitting(false);
+        }
+    };
+
+    return (
+        <div className="mx-auto grid max-w-4xl gap-4">
+            <nav aria-label="Booking steps" className="rounded-lg border border-border bg-card p-3 sm:p-4">
+                <ol className="grid grid-cols-4 gap-1 sm:gap-3">
+                    {steps.map((name, index) => (
+                        <li key={name} aria-current={step === index ? "step" : undefined}>
+                            <button type="button" disabled={submitting || index >= step} onClick={() => goTo(index)}
+                                className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 rounded-md px-1 text-center text-xs sm:flex-row sm:gap-2 sm:text-sm ${step === index
+                                    ? "bg-[#e9f0fd] font-semibold text-primary" : index < step
+                                        ? "font-medium text-foreground hover:bg-muted" : "text-muted-foreground"}`}>
+                                <span className="grid size-6 shrink-0 place-items-center rounded-full border border-current" aria-hidden="true">
+                                    {index < step ? <Check size={14} /> : index + 1}
+                                </span>
+                                {name}
+                            </button>
+                        </li>
+                    ))}
+                </ol>
+            </nav>
+
+            {selectedPackage && (step === 1 || step === 2) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3">
+                    <div className="flex min-w-0 items-start gap-3 text-sm">
+                        <Package size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                        <div>
+                            <p className="break-words font-semibold">{selectedPackage.name}</p>
+                            <p className="text-muted-foreground">{formatCurrency(selectedPackage.basePrice, selectedPackage.currency)} base price</p>
+                        </div>
+                    </div>
+                    <button type="button" className="text-link min-h-9 text-sm" onClick={() => setDetails(selectedPackage)}>View full package</button>
+                </div>
+            )}
+
+            <form onSubmit={submit}>
+                <Card className="grid gap-5">
+                    <h2 className="text-xl font-semibold focus:outline-none" ref={stepHeading} tabIndex={-1}>{steps[step]}</h2>
+                    {step === 0 && (
+                        <>
+                            <div className="field sm:max-w-sm">
+                                <label htmlFor="bk-vehicle">Vehicle</label>
+                                <Select id="bk-vehicle" value={form.vehicleId} onChange={(event) => {
+                                    const next = vehicles.find((item) => item.id === event.target.value);
+                                    update({
+                                        vehicleId: next.id,
+                                        packageId: selectedPackage?.vehicleCategories.includes(next.vehicleCategory) ? form.packageId : ""
+                                    });
+                                    setError("");
+                                }}>
+                                    {vehicles.map((item) => <option key={item.id} value={item.id}>{vehicleName(item)}</option>)}
+                                </Select>
+                            </div>
+                            <PackageOptions packages={compatiblePackages} selected={form.packageId}
+                                select={(packageId) => { update({ packageId }); setError(""); }} showDetails={setDetails} />
+                        </>
+                    )}
+
+                    {step === 1 && <AddressStep addresses={addresses} savedAddress={savedAddress} form={form} update={update} />}
+
+                    {step === 2 && (
+                        <>
+                            <p className="copy text-sm">Choose a preferred window for the inspector’s first visit. Times are shown in India Standard Time (IST).</p>
+                            <div className="field sm:max-w-xs">
+                                <label htmlFor="bk-date">Preferred inspection date</label>
+                                <Input id="bk-date" type="date" required min={schedule?.earliestDate ?? undefined}
+                                    value={form.scheduledDate || schedule?.date || ""} onChange={(event) => {
+                                        setSchedule(null);
+                                        update({ scheduledDate: event.target.value, timeSlot: "" });
+                                        setError("");
+                                    }} />
+                            </div>
+                            {scheduleError ? <ErrorBanner message={scheduleError} onRetry={() => setScheduleRetry((value) => value + 1)} />
+                                : !schedule ? <Loading label="Checking inspection times…" /> : (
+                                    <fieldset className="min-w-0">
+                                        <legend className="mb-3 text-sm font-semibold">Preferred time window</legend>
+                                        <div className="grid gap-2 sm:grid-cols-3">
+                                            {schedule.slots.map(({ value, selectable }) => {
+                                                const [label, time] = inspectionWindow(value);
+                                                return (
+                                                    <label key={value} className={`flex gap-2 rounded-lg border p-3 ${!selectable
+                                                        ? "border-border bg-muted text-muted-foreground" : form.timeSlot === value
+                                                            ? "cursor-pointer border-primary bg-[#f2f6ff]" : "cursor-pointer border-border"}`}>
+                                                        <input type="radio" className="mt-1 size-4 shrink-0 accent-primary" name="timeSlot"
+                                                            checked={form.timeSlot === value && selectable} disabled={!selectable}
+                                                            onChange={() => { update({ timeSlot: value }); setError(""); }} />
+                                                        <span className="text-sm"><strong className="block">{label}</strong>{time}
+                                                            {!selectable && <span className="block text-xs">Window has passed</span>}
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    </fieldset>
+                                )}
+                            <div className="field">
+                                <label htmlFor="bk-notes">Additional notes for the inspector (optional)</label>
+                                <Textarea id="bk-notes" maxLength={1000} placeholder="Vehicle issues, access or parking instructions"
+                                    value={form.customerNotes} onChange={(event) => update({ customerNotes: event.target.value })} />
+                            </div>
+                        </>
+                    )}
+
+                    {step === 3 && (
+                        <>
+                            <dl className="divide-y divide-border rounded-lg border border-border px-4 text-sm">
+                                {[
+                                    [CarFront, "Vehicle", vehicleName(vehicle), 0],
+                                    [Package, "Service package", `${selectedPackage.name} · ${formatCurrency(selectedPackage.basePrice, selectedPackage.currency)} base price`, 0],
+                                    [MapPin, "Service address", location.formattedAddress, 1],
+                                    [CalendarDays, "Preferred inspection date", formatInspectionDate(form.scheduledDate), 2],
+                                    [Clock3, "Preferred time", formatInspectionWindow(form.timeSlot), 2]
+                                ].map(([Icon, label, value, index]) => (
+                                    <div key={label} className="flex items-start gap-3 py-3">
+                                        <Icon size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                                        <div className="min-w-0 flex-1"><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-semibold">{value}</dd></div>
+                                        <button type="button" disabled={submitting} onClick={() => goTo(index)} className="text-link" aria-label={`Edit ${label.toLowerCase()}`}>Edit</button>
+                                    </div>
+                                ))}
+                            </dl>
+                            <button type="button" className="text-link justify-self-start text-sm" onClick={() => setDetails(selectedPackage)}>View full package</button>
+                            {form.customerNotes.trim() && <p className="notice break-words">Inspector notes: {form.customerNotes.trim()}</p>}
+                            <p className="copy text-sm">We’ll request an inspector for your preferred window. You’ll review and approve any additional work after the inspection.</p>
+                        </>
+                    )}
+
+                    <ErrorBanner message={error} />
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                        {step > 0 ? (
+                            <Button type="button" variant="outline" disabled={submitting} onClick={() => goTo(step - 1)}><ArrowLeft size={16} aria-hidden="true" /> Back</Button>
+                        ) : <Link to="/customer/my-vehicles" className="text-link text-sm">Manage my vehicles</Link>}
+                        <Button type="submit" disabled={submitting || (step === 2 && !schedule)}>
+                            {submitting ? "Submitting booking…" : step === 3 ? "Confirm Booking" : "Continue"}
+                            {step < 3 && <ArrowRight size={16} aria-hidden="true" />}
+                        </Button>
+                    </div>
+                </Card>
+            </form>
+            <BookingPackageDetails service={details} onClose={() => setDetails(null)} />
+        </div>
+    );
+}
+

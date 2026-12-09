@@ -1,0 +1,112 @@
+import { useCallback, useEffect, useState } from "react";
+import { MapPin } from "lucide-react";
+import { toast } from "sonner";
+import { LocationPickerMap } from "@/components/LocationPickerMap";
+import { Badge, Button, Card, ErrorBanner, Input, Loading, Select } from "@/components/ui/primitives";
+import { api } from "@/lib/api";
+
+export function InspectorAvailabilityPage() {
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
+    const [data, setData] = useState(null);
+    const [status, setStatus] = useState("available");
+    const [location, setLocation] = useState({ label: "Active zone", lat: 12.9716, lng: 77.5946 });
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError("");
+        try {
+            const res = await api.get("/inspector/availability");
+            setData(res.availability);
+            setStatus(res.availability.availabilityStatus || "offline");
+            if (typeof res.availability.lastKnownLocation?.lat === "number") {
+                setLocation({
+                    label: res.availability.lastKnownLocation.label || "Current location",
+                    lat: res.availability.lastKnownLocation.lat,
+                    lng: res.availability.lastKnownLocation.lng
+                });
+            }
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    const save = async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        try {
+            const res = await api.patch("/inspector/availability", {
+                availabilityStatus: status,
+                lastKnownLocation: {
+                    label: location.label,
+                    lat: Number(location.lat),
+                    lng: Number(location.lng)
+                }
+            });
+            toast.success(res.message);
+            await load();
+        } catch (err) {
+            toast.error(err.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    if (loading) return <Loading label="Loading availability settings…" />;
+    if (error) return <ErrorBanner message={error} onRetry={() => void load()} />;
+
+    return (
+        <form onSubmit={save} className="grid gap-6 max-w-3xl">
+            <Card className="grid gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 className="text-lg font-semibold">Inspector Duty &amp; Location</h2>
+                        <p className="text-sm text-muted-foreground">
+                            Set yourself Available and pin your current area on OpenStreetMap to receive nearby inspection requests.
+                        </p>
+                    </div>
+                    <Badge variant={status === "available" ? "success" : status === "busy" ? "warning" : "neutral"}>
+                        {data?.employeeId} · {status}
+                    </Badge>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="field">
+                        <label htmlFor="insp-avail">Availability status</label>
+                        <Select id="insp-avail" value={status} onChange={(e) => setStatus(e.target.value)}>
+                            <option value="available">Available for nearby inspections</option>
+                            <option value="busy">Busy</option>
+                            <option value="offline">Offline</option>
+                            <option value="on_leave">On leave</option>
+                        </Select>
+                    </div>
+                    <div className="field">
+                        <label htmlFor="insp-loc-label">Current area label</label>
+                        <Input id="insp-loc-label" maxLength={160} value={location.label}
+                            onChange={(e) => setLocation({ ...location, label: e.target.value })} />
+                    </div>
+                </div>
+
+                <div className="grid gap-2">
+                    <span className="flex items-center gap-1.5 text-sm font-semibold"><MapPin size={15} /> Current location pin</span>
+                    <LocationPickerMap
+                        value={location}
+                        primaryLabel="Your location"
+                        onChange={(next) => setLocation({ ...location, lat: next.lat, lng: next.lng })}
+                    />
+                </div>
+
+                <div className="flex justify-end">
+                    <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Update availability & location"}</Button>
+                </div>
+            </Card>
+        </form>
+    );
+}

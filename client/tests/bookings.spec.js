@@ -1,0 +1,334 @@
+import { expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import User from "../../server/models/User.js";
+import { StaffProfile } from "../../server/models/StaffProfile.js";
+import { ServiceCategory } from "../../server/models/ServiceCategory.js";
+import { ServicePackage } from "../../server/models/ServicePackage.js";
+import { VehicleMake } from "../../server/models/VehicleMake.js";
+import { inspectionSchedule } from "../../server/utills/bookingSchedule.js";
+import { browserEmail, password, test } from "./fixtures.js";
+
+const login = async (page, email, value = password) => {
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(value);
+    await page.getByRole("button", { name: "Sign in" }).click();
+};
+
+const assertInvoiceDownload = async (page) => {
+    const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Download PDF" }).click()
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^CC-INV-\d+\.pdf$/);
+    expect(await download.failure()).toBeNull();
+    const pdf = await readFile(await download.path());
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.subarray(-16).toString()).toContain("%%EOF");
+};
+
+test("customer books service, shares OTP for inspector report with parts, technician completes, and timeline shows full flow", async ({ browser, carcare }) => {
+    test.setTimeout(120_000);
+    const inspectorUser = await User.findOne({ email: browserEmail("inspector") }).lean();
+    const techUser = await User.findOne({ email: browserEmail("technician") }).lean();
+
+    await StaffProfile.updateOne(
+        { userId: inspectorUser._id },
+        {
+            $setOnInsert: {
+                userId: inspectorUser._id,
+                role: "inspector",
+                employeeId: "CC-INS-9001",
+                yearsOfExperience: 5,
+                skills: ["OBD Diagnostics", "Full Vehicle Audit"],
+                supportedVehicleCategories: ["sedan", "suv", "hatchback"],
+                serviceAreas: ["Bengaluru"],
+                employmentStatus: "active",
+                availabilityStatus: "offline"
+            }
+        },
+        { upsert: true }
+    );
+
+    await StaffProfile.updateOne(
+        { userId: techUser._id },
+        {
+            $setOnInsert: {
+                userId: techUser._id,
+                role: "technician",
+                employeeId: "CC-TEC-9001",
+                yearsOfExperience: 6,
+                skills: ["Brake Service", "Engine Maintenance"],
+                supportedVehicleCategories: ["sedan", "suv", "hatchback"],
+                serviceAreas: ["Bengaluru"],
+                employmentStatus: "active",
+                availabilityStatus: "offline"
+            }
+        },
+        { upsert: true }
+    );
+
+    const cat = await ServiceCategory.create({ name: "Doorstep Inspection", slug: "doorstep-inspection-e2e", isActive: true });
+    await ServicePackage.create({
+        code: "CC-PKG-9001",
+        name: "30-Point Doorstep Check",
+        slug: "30-point-doorstep-check-e2e",
+        categoryId: cat._id,
+        description: "Full mechanical, electrical, and brake check right at your home.",
+        includedChecklist: ["Brake pad inspection", "Battery health test"],
+        warrantyDays: 30,
+        vehicleCategories: ["sedan", "suv", "hatchback"],
+        basePrice: 1499,
+        currency: "INR",
+        estimatedDurationMinutes: 90,
+        isActive: true
+    });
+    const make = await VehicleMake.create({ name: "Honda", slug: "honda-e2e", isActive: true });
+
+    const newContext = async () => {
+        const ctx = await browser.newContext();
+        await ctx.route("**/*", (route) => {
+            const origin = new URL(route.request().url()).origin;
+            return origin === carcare.origin ? route.continue() : route.abort();
+        });
+        return ctx;
+    };
+
+    // Admin uploads Car Catalog image for Honda City before booking
+    const adminContext = await newContext();
+    const adminPage = await adminContext.newPage();
+    await adminPage.goto(carcare.origin + "/login");
+    await login(adminPage, browserEmail("admin"));
+    await adminPage.getByRole("link", { name: "Car Catalog", exact: true }).first().click();
+    await adminPage.getByRole("button", { name: "Add Car Model" }).click();
+    await adminPage.getByLabel("Car company").selectOption({ label: "Honda" });
+    await adminPage.getByLabel("Car model name").fill("City");
+    await adminPage.getByLabel("Vehicle category").selectOption("sedan");
+    const pngBuffer = Buffer.from(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
+        "hex"
+    );
+    await adminPage.getByLabel(/Car image/i).setInputFiles({ name: "city.png", mimeType: "image/png", buffer: pngBuffer });
+    await adminPage.getByRole("button", { name: "Save car model" }).click();
+    await expect(adminPage.getByText("City")).toBeVisible();
+
+    // 1. Inspector & Technician go Available
+    const inspContext = await newContext();
+    const inspPage = await inspContext.newPage();
+    await inspPage.goto(carcare.origin + "/login");
+    await login(inspPage, browserEmail("inspector"));
+    await inspPage.getByRole("link", { name: "Availability", exact: true }).click();
+    await inspPage.getByLabel("Availability status").selectOption("available");
+    await inspPage.getByLabel("Current area label").fill("Koramangala");
+    await inspPage.getByRole("button", { name: /Update availability/ }).click();
+    await expect(inspPage.getByText("Availability and location updated.")).toBeVisible();
+
+    const techContext = await newContext();
+    const techPage = await techContext.newPage();
+    await techPage.goto(carcare.origin + "/login");
+    await login(techPage, browserEmail("technician"));
+    await techPage.getByRole("link", { name: "Availability", exact: true }).click();
+    await techPage.getByLabel("Availability status").selectOption("available");
+    await techPage.getByLabel("Current area label").fill("Indiranagar");
+    await techPage.getByRole("button", { name: /Update availability/ }).click();
+    await expect(techPage.getByText("Availability and location updated.")).toBeVisible();
+
+    // 2. Customer adds vehicle and books service
+    const custContext = await newContext();
+    const custPage = await custContext.newPage();
+    await custPage.goto(carcare.origin + "/login");
+    await login(custPage, browserEmail("customer"));
+    await custPage.getByRole("link", { name: "My Vehicles" }).click();
+    await custPage.getByRole("button", { name: /Add Vehicle/ }).click();
+    await custPage.getByLabel("Car company").selectOption({ label: "Honda" });
+    await custPage.getByLabel("Car model").selectOption({ label: "City (sedan)" });
+    await custPage.getByLabel("Registration number").fill("KA01HM2026");
+    await custPage.getByRole("button", { name: "Save vehicle" }).click();
+    await expect(custPage.getByText("KA01HM2026")).toBeVisible();
+
+    await custPage.getByRole("link", { name: "Book Service" }).click();
+    await custPage.getByRole("button", { name: /View full package: 30-Point Doorstep Check/ }).click();
+    const packageDialog = custPage.getByRole("dialog", { name: "30-Point Doorstep Check" });
+    await expect(packageDialog.getByText("Brake pad inspection")).toBeVisible();
+    await expect(packageDialog.getByText("30 days")).toBeVisible();
+    await packageDialog.getByRole("button", { name: "Close dialog" }).click();
+    await custPage.getByRole("radio", { name: "30-Point Doorstep Check" }).check();
+    await custPage.getByRole("button", { name: "Continue" }).click();
+    await custPage.getByLabel("Full street address").fill("101 Residency Road, Bengaluru");
+    await custPage.getByLabel("Latitude").fill("12.9752");
+    await custPage.getByLabel("Longitude").fill("77.6008");
+    await custPage.evaluate(() => { window.scrollTo(0, document.body.scrollHeight); });
+    const sidebar = custPage.locator("#dashboard-sidebar");
+    await expect.poll(() => custPage.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect.poll(async () => (await sidebar.boundingBox()).y).toBe(0);
+    await custPage.setViewportSize({ width: 375, height: 780 });
+    await custPage.getByRole("button", { name: "Continue" }).click();
+    const futureDate = inspectionSchedule(undefined, new Date(Date.now() + 86_400_000)).date;
+    await custPage.getByLabel("Preferred inspection date").fill(futureDate);
+    await custPage.getByRole("radio", { name: /Early afternoon/ }).check();
+    await expect(custPage.getByRole("button", { name: "View full package" })).toBeVisible();
+    await custPage.getByLabel("Additional notes for the inspector (optional)").fill("Gate 3 parking near security desk");
+    await custPage.getByRole("button", { name: "Continue" }).click();
+    await expect(custPage.getByText("12:00 PM – 3:00 PM IST")).toBeVisible();
+    await expect(custPage.getByText("101 Residency Road, Bengaluru")).toBeVisible();
+    expect(await custPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await custPage.getByRole("button", { name: "Confirm Booking" }).click();
+    await expect(custPage).toHaveURL(carcare.origin + "/customer/my-bookings");
+    await custPage.setViewportSize({ width: 1280, height: 720 });
+    await expect(custPage.getByLabel("Booking progress")).toBeVisible();
+    await custPage.getByRole("button", { name: "View package details" }).click();
+    await expect(packageDialog.getByText("Battery health test")).toBeVisible();
+    await packageDialog.getByRole("button", { name: "Close dialog" }).click();
+
+    // 3. Inspector accepts -> Customer reveals 6-digit OTP -> Inspector submits report with required parts
+    await inspPage.getByRole("link", { name: "Incoming Requests" }).click();
+    await expect(inspPage.getByText("Gate 3 parking near security desk")).toBeVisible();
+    await inspPage.getByRole("button", { name: "Accept Inspection" }).click();
+    await expect(inspPage.getByText(/Inspection accepted!/)).toBeVisible();
+
+    await custPage.getByRole("button", { name: "Refresh" }).click();
+    await expect(custPage.getByText("Inspector assigned")).toBeVisible();
+    await expect(custPage.getByText("CC-INS-9001")).toBeVisible();
+    await expect(custPage.getByText(/Distance:/)).toBeVisible();
+    await expect(custPage.locator("svg.leaflet-zoom-animated path").first()).toBeVisible();
+    const otpText = await custPage.locator("span.font-mono.tracking-\\[0\\.2em\\]").first().textContent();
+    const inspectionOtp = otpText.trim();
+
+    await inspPage.getByRole("link", { name: "Assigned Inspections" }).click();
+    await expect(inspPage.getByText(/Distance:/)).toBeVisible();
+    await expect(inspPage.getByRole("link", { name: "Search in Google Maps" })).toHaveAttribute("href", /maps\/search\/\?api=1&query=12\.9752%2C77\.6008/);
+    await expect(inspPage.getByRole("link", { name: "Start Directions" })).toHaveAttribute("href", /maps\/dir\/\?api=1.*destination=12\.9752%2C77\.6008/);
+    await inspPage.getByRole("button", { name: /Submit Report & Verify OTP/ }).click();
+    await inspPage.getByLabel("Customer 6-digit verification OTP").fill(inspectionOtp);
+    await inspPage.getByLabel("Inspection findings").fill("Front brake pads are worn out and need replacement.");
+    await inspPage.getByLabel("Parts replacement required").check();
+    await inspPage.getByPlaceholder("Brake pad set").fill("Front Brake Pad Kit");
+    await inspPage.getByRole("button", { name: /Verify OTP & Submit Report/ }).click();
+    await expect(inspPage.getByText(/sent to the customer for approval/i)).toBeVisible();
+
+    // 4. Customer reviews report & clicks Approve Quotation -> Technician accepts & completes with OTP & generates PDF bill
+    await custPage.getByRole("button", { name: "Refresh" }).click();
+    await expect(custPage.getByText("Front Brake Pad Kit")).toBeVisible();
+    await custPage.getByRole("button", { name: /Approve Quotation & Dispatch Technician/ }).click();
+    await expect(custPage.getByText(/dispatched your job to the nearest available technician/i)).toBeVisible();
+
+    await techPage.getByRole("link", { name: "Incoming Requests" }).click();
+    await expect(techPage.getByText("Front Brake Pad Kit")).toBeVisible();
+    await techPage.getByRole("button", { name: "Accept Service Job" }).click();
+    await expect(techPage.getByText(/Service job accepted!/)).toBeVisible();
+
+    await custPage.getByRole("button", { name: "Refresh" }).click();
+    await expect(custPage.getByText("CC-TEC-9001")).toBeVisible();
+    const techOtp = (await custPage.locator("span.font-mono.tracking-\\[0\\.2em\\]").first().textContent()).trim();
+
+    // Admin checks Assignments page while booking is non-completed (default tab)
+    await adminPage.getByRole("link", { name: "Assignments" }).click();
+    await expect(adminPage.getByRole("tab", { name: /Non-Completed \(1\)/ })).toHaveAttribute("aria-selected", "true");
+    await expect(adminPage.getByText("Test customer")).toBeVisible();
+    await expect(adminPage.getByText("CC-INS-9001")).toBeVisible();
+    await expect(adminPage.getByText("CC-TEC-9001")).toBeVisible();
+    await adminPage.getByRole("button", { name: /View Case & Profiles/ }).click();
+    await expect(adminPage.getByText("Offer Dispatch Log")).toBeVisible();
+    await adminPage.getByRole("button", { name: "Close dialog" }).click();
+
+    await techPage.getByRole("link", { name: "Assigned Services" }).click();
+    await expect(techPage.getByRole("link", { name: "Search in Google Maps" })).toHaveAttribute("href", /maps\/search\/\?api=1&query=12\.9752%2C77\.6008/);
+    await expect(techPage.getByRole("link", { name: "Start Directions" })).toHaveAttribute("href", /maps\/dir\/\?api=1.*destination=12\.9752%2C77\.6008/);
+    await techPage.getByRole("button", { name: /Complete Service & Verify OTP/ }).click();
+    await techPage.getByLabel("Customer 6-digit completion OTP").fill(techOtp);
+    await techPage.getByLabel("Service completion notes (optional)").fill("Installed OEM front brake pad kit.");
+    await techPage.getByRole("button", { name: /Verify OTP & Complete/ }).click();
+    await expect(techPage.getByText(/PDF invoice CC-INV-/i)).toBeVisible();
+    await techPage.getByRole("button", { name: "View Bill" }).first().click();
+    await assertInvoiceDownload(techPage);
+    await expect(techPage.getByText("Service Invoice")).toBeVisible();
+    await expect(techPage.getByText("Inspected By")).toBeVisible();
+    await expect(techPage.getByText("Serviced By (Technician)")).toBeVisible();
+    await techPage.getByRole("button", { name: "Close dialog" }).click();
+
+    await custPage.getByRole("button", { name: "Refresh" }).click();
+    await expect(custPage.getByText("Service completed").first()).toBeVisible();
+    await custPage.getByRole("button", { name: "View Bill" }).first().click();
+    await assertInvoiceDownload(custPage);
+    const billImg = custPage.locator('.invoice-sheet img[alt*="City"]');
+    await expect(billImg).toBeVisible();
+    await expect(billImg).toHaveAttribute("src", /\/api\/uploads\/models\/.+\.png$/);
+    await expect(custPage.locator(".invoice-sheet").getByText("Test inspector (CC-INS-9001)")).toBeVisible();
+    await expect(custPage.locator(".invoice-sheet").getByText("Test technician (CC-TEC-9001)")).toBeVisible();
+    await expect(custPage.getByText("KA01HM2026").last()).toBeVisible();
+    await expect(custPage.getByText("Front Brake Pad Kit").last()).toBeVisible();
+    await custPage.evaluate(() => {
+        window.print = () => { document.body.dataset.printRequested = "true"; };
+    });
+    await custPage.getByRole("button", { name: "Print" }).click();
+    await expect(custPage.locator("body")).toHaveAttribute("data-print-requested", "true");
+    await custPage.emulateMedia({ media: "print" });
+    await expect(custPage.locator(".invoice-sheet").getByText("Total Amount")).toBeVisible();
+    await expect(custPage.locator(".invoice-sheet").getByText("Part: Front Brake Pad Kit")).toBeVisible();
+    await expect(custPage.locator("#dashboard-main")).toBeHidden();
+    await expect(custPage.getByRole("button", { name: "Print" })).toBeHidden();
+    const printout = await custPage.pdf({ format: "A4" });
+    expect(printout.subarray(0, 5).toString()).toBe("%PDF-");
+    await custPage.emulateMedia({ media: "screen" });
+    await custPage.getByRole("button", { name: "Close dialog" }).click();
+
+    // 5. Admin views complete history and searches across customer, inspector report, technician & invoice
+    await adminPage.getByRole("link", { name: "Service Requests" }).click();
+    await adminPage.getByLabel("Search history").fill("Front Brake Pad Kit");
+    await adminPage.getByRole("button", { name: "Search" }).click();
+    await expect(adminPage.getByText("KA01HM2026")).toBeVisible();
+    await expect(adminPage.getByText("CC-INS-9001")).toBeVisible();
+    await expect(adminPage.getByText("CC-TEC-9001")).toBeVisible();
+    await adminPage.getByRole("button", { name: "View Bill" }).first().click();
+    await assertInvoiceDownload(adminPage);
+    await expect(adminPage.locator('.invoice-sheet img[alt*="City"]')).toBeVisible();
+    await adminPage.getByRole("button", { name: "Close dialog" }).click();
+
+    await adminPage.getByRole("link", { name: "Assignments" }).click();
+    await adminPage.getByRole("tab", { name: /All Cases \(1\)/ }).click();
+    await expect(adminPage.getByText("Test customer")).toBeVisible();
+    await expect(adminPage.getByText("CC-INS-9001")).toBeVisible();
+    await expect(adminPage.getByText("CC-TEC-9001")).toBeVisible();
+
+    // 5b. Admin views Operational Reports, filters by Week/Month, inspects bill/staff data & downloads consolidated PDF
+    await adminPage.getByRole("link", { name: "Reports", exact: true }).click();
+    await expect(adminPage.getByText("Operational & Billing Reports")).toBeVisible();
+    await expect(adminPage.getByText(/Section 1 — All Bills in Period \(1\)/)).toBeVisible();
+    await expect(adminPage.getByText("KA01HM2026").first()).toBeVisible();
+    await expect(adminPage.getByText("CC-INS-9001").first()).toBeVisible();
+    await expect(adminPage.getByText("CC-TEC-9001").first()).toBeVisible();
+    await expect(adminPage.getByText("Front Brake Pad Kit").first()).toBeVisible();
+
+    await adminPage.getByRole("button", { name: "Week", exact: true }).click();
+    await expect(adminPage.getByText(/Section 1 — All Bills in Period \(1\)/)).toBeVisible();
+    await adminPage.getByRole("button", { name: "Month", exact: true }).click();
+    await expect(adminPage.getByText(/Section 1 — All Bills in Period \(1\)/)).toBeVisible();
+
+    const [reportDownload] = await Promise.all([
+        adminPage.waitForEvent("download"),
+        adminPage.getByRole("button", { name: "Download PDF Report" }).click()
+    ]);
+    expect(reportDownload.suggestedFilename()).toMatch(/^CarCare-Report-.*\.pdf$/);
+    expect(await reportDownload.failure()).toBeNull();
+    const reportPdf = await readFile(await reportDownload.path());
+    expect(reportPdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(reportPdf.subarray(-32).toString()).toContain("%%EOF");
+
+    // 6. Customer, Inspector, and Technician overview dashboards show charts and queue state
+    await custPage.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await expect(custPage.getByText("Booking Pipeline Breakdown")).toBeVisible();
+    await expect(custPage.getByText("Recent Invoice Totals")).toBeVisible();
+
+    await inspPage.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await expect(inspPage.getByText("Case Queue Breakdown")).toBeVisible();
+    await expect(inspPage.getByRole("tab", { name: /Completed \(1\)/ })).toBeVisible();
+
+    await techPage.getByRole("link", { name: "Dashboard", exact: true }).click();
+    await expect(techPage.getByText("Case Queue Breakdown")).toBeVisible();
+    await techPage.getByRole("tab", { name: /Completed \(1\)/ }).click();
+    await expect(techPage.getByRole("button", { name: "View Bill" }).first()).toBeVisible();
+
+    await adminContext.close();
+    await inspContext.close();
+    await techContext.close();
+    await custContext.close();
+});

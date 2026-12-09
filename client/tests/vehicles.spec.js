@@ -1,0 +1,110 @@
+import { expect } from "@playwright/test";
+import { browserEmail, password, test } from "./fixtures.js";
+
+const login = async (page, email, value = password) => {
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(value);
+    await page.getByRole("button", { name: "Sign in" }).click();
+};
+
+test("guests browse listed cars, customers request unlisted cars and manage their garage", async ({ page, browser, carcare }) => {
+    test.setTimeout(90_000);
+    // 1. Admin creates category, service package, company, and car model
+    await page.goto(carcare.origin + "/login");
+    await login(page, browserEmail("admin"));
+    await expect(page).toHaveURL(carcare.origin + "/admin");
+
+    await page.getByRole("link", { name: "Service Packages", exact: true }).first().click();
+    await page.getByRole("button", { name: "Add Category" }).click();
+    await page.getByLabel("Category name").fill("AC & Cooling");
+    await page.getByRole("button", { name: "Save category" }).click();
+    await expect(page.getByText("Service category created.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Add Package" }).click();
+    await page.getByLabel("Package name").fill("Doorstep AC Gas Refill");
+    await page.getByLabel("Detailed description").fill("Complete AC inspection, leak test, and refrigerant top-up at your location.");
+    await page.getByRole("button", { name: "Save package" }).click();
+    await expect(page.getByText("Doorstep AC Gas Refill")).toBeVisible();
+
+    await page.getByRole("link", { name: "Car Catalog", exact: true }).first().click();
+    await page.getByRole("button", { name: "Add Company" }).click();
+    await page.getByLabel("Company name").fill("Hyundai");
+    await page.getByRole("button", { name: "Save company" }).click();
+    await expect(page.getByText("Hyundai")).toBeVisible();
+
+    await page.getByRole("button", { name: "Add Car Model" }).click();
+    await page.getByLabel("Car company").selectOption({ label: "Hyundai" });
+    await page.getByLabel("Car model name").fill("Creta");
+    await page.getByRole("button", { name: "Save car model" }).click();
+    await expect(page.getByText("Creta")).toBeVisible();
+
+    // 2. Guests browse listed cars on Home and Services
+    const guestContext = await browser.newContext();
+    await guestContext.route("**/*", (route) => {
+        const origin = new URL(route.request().url()).origin;
+        return origin === carcare.origin ? route.continue() : route.abort();
+    });
+    const guestPage = await guestContext.newPage();
+    await guestPage.goto(carcare.origin + "/");
+    await expect(guestPage.getByText("Doorstep AC Gas Refill")).toBeVisible();
+    await expect(guestPage.getByText("How CarCare Works")).toBeVisible();
+    await guestPage.getByRole("button", { name: "Hyundai" }).click();
+    await expect(guestPage.getByRole("button", { name: /Creta/ })).toBeVisible();
+    await guestPage.getByRole("tab", { name: "Review your quote" }).click();
+    await expect(guestPage.getByText("Quote includes package, parts and labour")).toBeVisible();
+    await guestPage.goto(carcare.origin + "/services");
+    await expect(guestPage.getByText("Doorstep AC Gas Refill")).toBeVisible();
+    await guestPage.getByRole("button", { name: "Hyundai" }).click();
+    await expect(guestPage.getByRole("button", { name: /Creta/ })).toBeVisible();
+    await expect(guestPage.getByRole("button", { name: /Other Company|Other \/ Not Listed/ })).toHaveCount(0);
+    await guestPage.getByRole("button", { name: /Creta/ }).click();
+    await expect(guestPage.getByText(/Showing packages compatible with Creta/)).toBeVisible();
+    await guestPage.getByRole("searchbox", { name: "Search packages" }).fill("no matching service");
+    await expect(guestPage.getByText("No matching packages")).toBeVisible();
+    await guestPage.getByRole("button", { name: "Clear filters" }).click();
+    await guestPage.getByRole("button", { name: "View package" }).first().click();
+    const preview = guestPage.getByRole("dialog", { name: "Doorstep AC Gas Refill" });
+    await expect(preview.getByText(/Complete AC inspection, leak test/)).toBeVisible();
+    await expect(preview.getByRole("link", { name: "Create account to book" })).toHaveAttribute("href", "/register");
+    await guestPage.keyboard.press("Escape");
+    await expect(guestPage.getByRole("button", { name: "View package" }).first()).toBeFocused();
+    await guestContext.close();
+
+    // 3. A customer requests a missing model from My Vehicles
+    const custContext = await browser.newContext();
+    await custContext.route("**/*", (route) => {
+        const origin = new URL(route.request().url()).origin;
+        return origin === carcare.origin ? route.continue() : route.abort();
+    });
+    const custPage = await custContext.newPage();
+    await custPage.goto(carcare.origin + "/login");
+    await login(custPage, browserEmail("customer"));
+    await custPage.getByRole("link", { name: "My Vehicles" }).click();
+    await expect(custPage).toHaveURL(carcare.origin + "/customer/my-vehicles");
+
+    await custPage.getByRole("button", { name: /Add Vehicle/ }).click();
+    await custPage.getByRole("button", { name: "Other / Car not listed" }).click();
+    await custPage.getByLabel("Car company").fill("Hyundai");
+    await custPage.getByLabel("Car model name").fill("Alcazar");
+    await custPage.getByLabel("Registration number").fill("MH12AB1001");
+    await custPage.getByRole("button", { name: "Save vehicle" }).click();
+    await expect(custPage.getByText("MH12AB1001")).toBeVisible();
+
+    await page.getByRole("button", { name: /New Car Requests/ }).click();
+    await expect(page.getByText(/New car name: Hyundai Alcazar/)).toBeVisible();
+    await page.getByRole("button", { name: /Accept & Add Car/ }).click();
+    await page.getByRole("button", { name: "Approve & Add Car" }).click();
+    await expect(page.getByText(/Hyundai Alcazar added/)).toBeVisible();
+
+    // 4. Customer adds a second vehicle
+    await custPage.getByRole("button", { name: /Add Vehicle/ }).click();
+    await custPage.getByLabel("Car company").selectOption({ label: "Hyundai" });
+    await custPage.getByLabel("Car model").selectOption({ label: "Creta (sedan)" });
+    await custPage.getByLabel("Registration number").fill("MH12CD2002");
+    await custPage.getByLabel("Ownership").selectOption("family");
+    await custPage.getByRole("button", { name: "Save vehicle" }).click();
+    await expect(custPage.getByText("MH12CD2002")).toBeVisible();
+    await expect(custPage.getByText("Own / Primary", { exact: true })).toHaveCount(1);
+    await expect(custPage.getByRole("button", { name: "Set as Own / Primary" }).first()).toBeVisible();
+    await custContext.close();
+});
