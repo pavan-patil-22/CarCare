@@ -3,13 +3,15 @@ import { Link } from "react-router-dom";
 import {
     ArrowRight, CalendarDays, Check, CheckCircle2, ClipboardCheck, Clock, FileText, History, Inbox, ListOrdered, MapPin, Navigation, Phone, RefreshCw, Wrench, X
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { BarChartCard, DonutChartCard } from "@/components/DashboardCharts";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
 import { buildGoogleMapsLinks } from "@/components/LocationPickerMap";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
 import { ConfirmActionModal, formatCurrency, formatDate } from "@/features/admin/constants";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { DashboardShortcut } from "@/features/dashboard/DashboardShortcut";
+import { useDashboardCountRefresh } from "@/features/dashboard/useDashboardAlerts";
 import { api } from "@/lib/api";
 
 function MetricTile({ title, value, subtitle, icon: Icon, active, onClick }) {
@@ -45,14 +47,17 @@ export function StaffDashboardPage({ role = "inspector" }) {
     const [rejectModal, setRejectModal] = useState({ open: false, offer: null, busy: false });
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
 
-    const load = useCallback(async (silent = false) => {
-        if (!silent) setLoading(true);
-        setError("");
+    const load = useCallback(async (silent = false, signal) => {
+        if (!silent) {
+            setLoading(true);
+            setError("");
+        }
         try {
             const [availRes, assignRes] = await Promise.all([
-                api.get(`/${role}/availability`),
-                api.get(`/${role}/assignments`)
+                api.get(`/${role}/availability`, signal),
+                api.get(`/${role}/assignments`, signal)
             ]);
+            if (signal?.aborted) return;
             setAvailability(availRes.availability || null);
             const nextData = assignRes || { incoming: [], assigned: [], history: [] };
             setAssignments(nextData);
@@ -60,15 +65,18 @@ export function StaffDashboardPage({ role = "inspector" }) {
                 setTab("pending");
             }
         } catch (err) {
-            if (!silent) setError(err.message);
+            if (!silent && !signal?.aborted) setError(err.message);
         } finally {
-            if (!silent) setLoading(false);
+            if (!silent && !signal?.aborted) setLoading(false);
         }
     }, [role]);
 
     useEffect(() => {
-        void load(false);
+        const controller = new AbortController();
+        void load(false, controller.signal);
+        return () => controller.abort();
     }, [load]);
+    useDashboardCountRefresh(load);
 
     const accept = async (offerId) => {
         setBusyId(offerId);
@@ -101,6 +109,7 @@ export function StaffDashboardPage({ role = "inspector" }) {
     const pending = assignments.incoming || [];
     const inProcessQueue = assignments.assigned || [];
     const history = assignments.history || [];
+    const showCounts = !loading && !error;
     const completed = history.filter((item) => item.status === "completed");
     const closedOther = history.filter((item) => item.status !== "completed");
 
@@ -143,11 +152,12 @@ export function StaffDashboardPage({ role = "inspector" }) {
                         Monitor pending offers, manage your numbered in-process work queue, and review completed {isInspector ? "inspections" : "services"}.
                     </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div role="group" aria-label="Dashboard shortcuts" className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" onClick={() => void load(false)}><RefreshCw size={15} /> Refresh</Button>
                     <Button asChild variant="outline"><Link to={`/${role}/availability`}>Set Work Location</Link></Button>
-                    <Button asChild variant="outline"><Link to={incomingPath}>Incoming ({pending.length})</Link></Button>
-                    <Button asChild><Link to={assignedPath}>Open Active Queue ({inProcessQueue.length})</Link></Button>
+                    <DashboardShortcut to={incomingPath} count={showCounts ? pending.length : null}>Incoming</DashboardShortcut>
+                    <DashboardShortcut to={assignedPath} count={showCounts ? inProcessQueue.length : null}>Open Active Queue</DashboardShortcut>
+                    <DashboardShortcut to={historyPath} count={showCounts ? history.length : null}>{isInspector ? "Inspection History" : "Service History"}</DashboardShortcut>
                 </div>
             </Card>
 

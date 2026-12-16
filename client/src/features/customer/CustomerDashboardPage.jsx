@@ -8,6 +8,8 @@ import { InvoiceBillModal } from "@/components/InvoiceBillModal";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
 import { formatCurrency, formatDate } from "@/features/admin/constants";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { DashboardShortcut } from "@/features/dashboard/DashboardShortcut";
+import { useDashboardCountRefresh } from "@/features/dashboard/useDashboardAlerts";
 import { api } from "@/lib/api";
 import { formatInspectionDate, formatInspectionWindow } from "./bookingSchedule";
 
@@ -44,29 +46,39 @@ export function CustomerDashboardPage() {
     const [error, setError] = useState("");
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError("");
+    const load = useCallback(async (silent = false, signal) => {
+        if (!silent) {
+            setLoading(true);
+            setError("");
+        }
         try {
             const [bRes, vRes, iRes] = await Promise.all([
-                api.get("/customer/bookings"),
-                api.get("/customer/vehicles"),
-                api.get("/customer/invoices")
+                api.get("/customer/bookings", signal),
+                api.get("/customer/vehicles", signal),
+                api.get("/customer/invoices", signal)
             ]);
+            if (signal?.aborted) return;
             setBookings(bRes.items || []);
             setVehicles(vRes.items || []);
             setInvoices(iRes.items || []);
         } catch (err) {
-            setError(err.message);
+            if (!silent && !signal?.aborted) setError(err.message);
         } finally {
-            setLoading(false);
+            if (!silent && !signal?.aborted) setLoading(false);
         }
     }, []);
 
     useEffect(() => {
-        void load();
+        const controller = new AbortController();
+        void load(false, controller.signal);
+        return () => controller.abort();
     }, [load]);
+    useDashboardCountRefresh(load);
 
+    const showCounts = !loading && !error;
+    const inspectionCount = bookings.filter((booking) => booking.inspectionCompletedAt).length;
+    const quotationCount = bookings.filter((booking) => booking.status === "awaiting_customer_approval"
+        || ["approved", "rejected"].includes(booking.quotationDecision?.decision)).length;
     const awaitingApproval = bookings.filter((b) => b.status === "awaiting_customer_approval");
     const activeInspection = bookings.filter((b) => ["inspector_offered", "inspector_assigned", "no_inspector_available"].includes(b.status));
     const activeTech = bookings.filter((b) => ["technician_offered", "technician_assigned", "no_technician_available"].includes(b.status));
@@ -103,10 +115,13 @@ export function CustomerDashboardPage() {
                         Track your bookings, share verification OTPs, approve inspection quotations, and review your vehicles and PDF bills.
                     </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div role="group" aria-label="Dashboard shortcuts" className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" onClick={() => void load()}><RefreshCw size={15} /> Refresh</Button>
-                    <Button asChild variant="outline"><Link to="/customer/my-vehicles">Manage Vehicles</Link></Button>
-                    <Button asChild variant="outline"><Link to="/customer/my-bookings">View Bookings</Link></Button>
+                    <DashboardShortcut to="/customer/my-vehicles" count={showCounts ? vehicles.length : null}>Manage Vehicles</DashboardShortcut>
+                    <DashboardShortcut to="/customer/my-bookings" count={showCounts ? bookings.length : null}>View Bookings</DashboardShortcut>
+                    <DashboardShortcut to="/customer/inspection-reports" count={showCounts ? inspectionCount : null}>Inspection Reports</DashboardShortcut>
+                    <DashboardShortcut to="/customer/quotations" count={showCounts ? quotationCount : null}>Quotations</DashboardShortcut>
+                    <DashboardShortcut to="/customer/invoices" count={showCounts ? invoices.length : null}>Invoices</DashboardShortcut>
                     <Button asChild><Link to="/customer/book-service">Request Service</Link></Button>
                 </div>
             </Card>
@@ -140,8 +155,8 @@ export function CustomerDashboardPage() {
                             value={vehicles.length}
                             subtitle={primaryVehicle ? `Primary: ${primaryVehicle.makeName} ${primaryVehicle.modelName}` : "Add your first vehicle"}
                             icon={CarFront}
-                            to="/customer/my-vehicles"
-                            linkLabel="Garage"
+                            to="/customer/book-service"
+                            linkLabel="Vehicles & Book"
                         />
                         <MetricTile
                             title="Total Billed"
@@ -165,7 +180,7 @@ export function CustomerDashboardPage() {
                                         <p className="text-xs text-muted-foreground">
                                             {b.vehicleSnapshot.makeName} {b.vehicleSnapshot.modelName} · Est. Total{" "}
                                             <strong className="text-foreground">
-                                                {formatCurrency(b.inspectionReport?.estimatedTotalCost || 0, b.packageSnapshot.currency)}
+                                                {b.quote ? formatCurrency(b.quote.totalAmount, b.quote.currency) : "Pending"}
                                             </strong>
                                         </p>
                                     </div>
@@ -210,7 +225,7 @@ export function CustomerDashboardPage() {
                         />
                         <BarChartCard
                             title="Recent Invoice Totals"
-                            subtitle="Itemized bill totals across your completed CarCare services."
+                            subtitle="Itemized bill totals across your completed CarSarthi services."
                             bars={recentInvoiceBars}
                             emptyText="Invoice cost bars appear here after your first completed service."
                             valueFormatter={(v) => formatCurrency(v, currency)}

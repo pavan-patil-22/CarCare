@@ -36,6 +36,22 @@ export function BookingPackageDetails({ service, onClose, onCloseAutoFocus, acti
                     {service.requiresInspection && <p className="text-sm font-medium">Inspection required for this package.</p>}
                     {service.summary && service.summary !== service.description && <p className="text-sm font-medium">{service.summary}</p>}
                     {service.description && <p className="copy text-sm whitespace-pre-line">{service.description}</p>}
+                    {Array.isArray(service.includedItems) && service.includedItems.length > 0 && (
+                        <div>
+                            <h3 className="mb-2 font-semibold">Included Parts &amp; Services Breakdown</h3>
+                            <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+                                {service.includedItems.map((item, idx) => (
+                                    <li key={`${idx}-${item.name}`} className="flex items-center justify-between gap-2 px-3 py-2">
+                                        <span>
+                                            {item.name}
+                                            <span className="ml-1.5 text-xs text-muted-foreground">({item.itemType === "part" ? "Part" : "Service"} &times; {item.quantity})</span>
+                                        </span>
+                                        <span className="font-medium">{formatCurrency(item.unitPrice * item.quantity, service.currency)}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     {Array.isArray(service.includedChecklist) && (
                         <div>
                             <h3 className="mb-2 font-semibold">What’s included</h3>

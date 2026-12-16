@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, CalendarDays, CarFront, Check, Clock3, MapPin, Package } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
 import { Button, Card, EmptyState, ErrorBanner, Input, Loading, Select, Textarea } from "@/components/ui/primitives";
 import { formatCurrency } from "@/features/admin/constants";
 import { api } from "@/lib/api";
+import { CustomerVehiclesPage } from "./CustomerVehiclesPage";
 import { BookingPackageDetails } from "./BookingPackageDetails";
 import { formatInspectionDate, formatInspectionWindow, inspectionWindow } from "./bookingSchedule";
 
@@ -181,14 +182,6 @@ export function CustomerBookServicePage() {
     if (!data) return <Loading label="Preparing booking…" />;
     const { vehicles, packages, addresses } = data;
 
-    if (!vehicles.length) {
-        return <EmptyState icon={CarFront} title="Add a vehicle first" description="Save a vehicle before requesting an inspection."
-            action={<Button asChild><Link to="/customer/my-vehicles">Go to My Vehicles</Link></Button>} />;
-    }
-    if (!packages.length) {
-        return <EmptyState icon={Package} title="No service packages available" description="Check back when packages are published." />;
-    }
-
     const vehicle = vehicles.find((item) => item.id === form.vehicleId);
     const compatiblePackages = packages.filter((pkg) => pkg.vehicleCategories.includes(vehicle?.vehicleCategory));
     const selectedPackage = compatiblePackages.find((pkg) => pkg.id === form.packageId);
@@ -201,10 +194,30 @@ export function CustomerBookServicePage() {
         setStep(next);
     };
 
+    const syncVehicles = (updatedVehicles) => {
+        setData((previous) => ({ ...previous, vehicles: updatedVehicles }));
+        if (!updatedVehicles.some(({ id }) => id === form.vehicleId)) goTo(0);
+        setForm((previous) => {
+            if (updatedVehicles.some(({ id }) => id === previous.vehicleId)) return previous;
+            const primary = updatedVehicles.find(({ isPrimary }) => isPrimary) ?? updatedVehicles[0];
+            return { ...previous, vehicleId: primary?.id ?? "", packageId: "" };
+        });
+    };
+
+    const selectVehicle = (id) => {
+        const next = vehicles.find((item) => item.id === id);
+        if (!next || id === form.vehicleId) return;
+        update({
+            vehicleId: id,
+            packageId: selectedPackage?.vehicleCategories.includes(next.vehicleCategory) ? form.packageId : ""
+        });
+        goTo(0);
+    };
+
     const submit = async (event) => {
         event.preventDefault();
         if (busy.current) return;
-        if (step === 0 && !selectedPackage) return setError("Choose a service package to continue.");
+        if (!selectedPackage) return goTo(0, "Choose a service package to continue.");
         if (step === 1 && (
             !Number.isFinite(location.lat) || !Number.isFinite(location.lng) ||
             Math.abs(location.lat) > 90 || Math.abs(location.lng) > 180
@@ -227,6 +240,7 @@ export function CustomerBookServicePage() {
                 saveAddress: !savedAddress && form.saveAddress,
                 setAsDefaultAddress: !savedAddress && form.saveAddress && form.setAsDefaultAddress
             });
+            window.dispatchEvent(new Event("carsarthi:counts-dirty"));
             toast.success(result.message);
             navigate("/customer/my-bookings", { replace: true });
         } catch (failure) {
@@ -242,8 +256,8 @@ export function CustomerBookServicePage() {
         }
     };
 
-    return (
-        <div className="mx-auto grid max-w-4xl gap-4">
+    const bookingForm = (
+        <div className="grid min-w-0 gap-5">
             <nav aria-label="Booking steps" className="rounded-lg border border-border bg-card p-3 sm:p-4">
                 <ol className="grid grid-cols-4 gap-1 sm:gap-3">
                     {steps.map((name, index) => (
@@ -282,14 +296,7 @@ export function CustomerBookServicePage() {
                         <>
                             <div className="field sm:max-w-sm">
                                 <label htmlFor="bk-vehicle">Vehicle</label>
-                                <Select id="bk-vehicle" value={form.vehicleId} onChange={(event) => {
-                                    const next = vehicles.find((item) => item.id === event.target.value);
-                                    update({
-                                        vehicleId: next.id,
-                                        packageId: selectedPackage?.vehicleCategories.includes(next.vehicleCategory) ? form.packageId : ""
-                                    });
-                                    setError("");
-                                }}>
+                                <Select id="bk-vehicle" value={form.vehicleId} onChange={(event) => selectVehicle(event.target.value)}>
                                     {vehicles.map((item) => <option key={item.id} value={item.id}>{vehicleName(item)}</option>)}
                                 </Select>
                             </div>
@@ -343,7 +350,7 @@ export function CustomerBookServicePage() {
                         </>
                     )}
 
-                    {step === 3 && (
+                    {step === 3 && selectedPackage && vehicle && (
                         <>
                             <dl className="divide-y divide-border rounded-lg border border-border px-4 text-sm">
                                 {[
@@ -370,7 +377,7 @@ export function CustomerBookServicePage() {
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                         {step > 0 ? (
                             <Button type="button" variant="outline" disabled={submitting} onClick={() => goTo(step - 1)}><ArrowLeft size={16} aria-hidden="true" /> Back</Button>
-                        ) : <Link to="/customer/my-vehicles" className="text-link text-sm">Manage my vehicles</Link>}
+                        ) : <span />}
                         <Button type="submit" disabled={submitting || (step === 2 && !schedule)}>
                             {submitting ? "Submitting booking…" : step === 3 ? "Confirm Booking" : "Continue"}
                             {step < 3 && <ArrowRight size={16} aria-hidden="true" />}
@@ -379,6 +386,23 @@ export function CustomerBookServicePage() {
                 </Card>
             </form>
             <BookingPackageDetails service={details} onClose={() => setDetails(null)} />
+        </div>
+    );
+
+    const bookingContent = !vehicles.length
+        ? <EmptyState icon={CarFront} title="Add a vehicle first" description="Save a car in My Cars to see compatible service packages." />
+        : !packages.length
+            ? <EmptyState icon={Package} title="No service packages available" description="Check back when packages are published." />
+            : bookingForm;
+
+    return (
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,22%)] xl:gap-6">
+            <aside aria-labelledby="booking-cars-title"
+                className={`min-w-0 xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto ${step > 0 ? "order-last" : ""}`}>
+                <CustomerVehiclesPage selectedVehicleId={form.vehicleId} onSelect={selectVehicle}
+                    onChanged={syncVehicles} canManage={step === 0} disabled={submitting} />
+            </aside>
+            <div className="min-w-0 xl:col-start-1 xl:row-start-1">{bookingContent}</div>
         </div>
     );
 }

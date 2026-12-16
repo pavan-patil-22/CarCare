@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowRight, ArrowUp, CarFront, Menu, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Menu, X } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { AuthShowcasePanel } from "./AuthShowcasePanel";
@@ -21,11 +21,22 @@ export const policyLinks = [
     ["/service-warranty", "Service and Warranty Policy"]
 ];
 
-export function Brand({ label = "CarCare home", compact = false, className = "" }) {
+export function Brand({ label = "CarSarthi home", compact = false, showTagline = true, inverted = false, className = "" }) {
     return (
-        <Link to="/" aria-label={label} className={`inline-flex shrink-0 items-center gap-2 text-lg font-bold tracking-tight ${className}`}>
-            <span className="grid size-9 place-items-center rounded-lg bg-primary text-white"><CarFront size={21} aria-hidden="true" /></span>
-            {!compact && "CarCare"}
+        <Link to="/" aria-label={label} className={`inline-flex shrink-0 items-center gap-2.5 text-lg font-bold tracking-tight ${className}`}>
+            <span className={inverted ? "grid size-10 shrink-0 place-items-center rounded-lg bg-white/95 p-1" : "grid size-10 shrink-0 place-items-center"}>
+                <img src="/logo%20carsarathi.png" alt="" className="h-9 w-auto object-contain" />
+            </span>
+            {!compact && (
+                <span className="flex flex-col leading-tight">
+                    <span>CarSarthi</span>
+                    {showTagline && (
+                        <span className={`text-[10px] font-medium tracking-wide ${inverted ? "text-[#c9d9f0]" : "text-muted-foreground"}`}>
+                            Your car Our care
+                        </span>
+                    )}
+                </span>
+            )}
         </Link>
     );
 }
@@ -159,10 +170,10 @@ function SiteHeader() {
                             <Dialog.Overlay className="guest-menu-overlay fixed inset-0 z-50 bg-[#142640]/55" />
                             <Dialog.Content className="guest-menu-panel fixed inset-y-0 right-0 z-60 flex w-[min(100%,22rem)] flex-col overflow-y-auto border-l border-border bg-card p-5 shadow-xl">
                                 <div className="mb-4 flex items-center justify-between border-b border-border pb-4">
-                                    <Dialog.Title className="font-semibold">CarCare menu</Dialog.Title>
+                                    <Dialog.Title className="font-semibold">CarSarthi menu</Dialog.Title>
                                     <Dialog.Close asChild><Button type="button" variant="ghost" aria-label="Close menu"><X size={20} aria-hidden="true" /></Button></Dialog.Close>
                                 </div>
-                                <Dialog.Description className="sr-only">Browse the CarCare website.</Dialog.Description>
+                                <Dialog.Description className="sr-only">Browse the CarSarthi website.</Dialog.Description>
                                 <nav aria-label="Mobile navigation" className="grid gap-1">
                                     <GuestLinks mobile activeSection={activeSection} onSelectSection={scrollToSection} />
                                 </nav>
@@ -181,8 +192,8 @@ export function SiteFooter() {
         <footer className="bg-[#142640] text-white">
             <div className="wrap grid gap-x-6 gap-y-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.25fr_1fr_1fr_auto]">
                 <div>
-                    <Brand className="focus-visible:outline-white" />
-                    <p className="mt-3 max-w-xs text-sm text-[#c9d9f0]">Doorstep vehicle inspection and service.</p>
+                    <Brand inverted className="focus-visible:outline-white" />
+                    <p className="mt-3 max-w-xs text-sm text-[#c9d9f0]">Your car Our care · Doorstep vehicle inspection and service.</p>
                 </div>
                 <div>
                     <h2 className="mb-3 text-sm font-semibold">Explore</h2>

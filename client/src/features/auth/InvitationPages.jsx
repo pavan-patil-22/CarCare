@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { Button, Loading } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
@@ -108,7 +108,7 @@ export function VerifyEmailChangePage() {
 
     return (
         <>
-            <AuthHeading title="Confirm email change">Verify your new CarCare email address.</AuthHeading>
+            <AuthHeading title="Confirm email change">Verify your new CarSarthi email address.</AuthHeading>
             {status === "ready" && (
                 <div className="grid gap-4">
                     <p className="copy text-sm">Confirming this change will update your login email and sign out existing sessions for security.</p>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Search, ShieldOff, UserCheck, UsersRound, UserX } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import {
     Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select
 } from "@/components/ui/primitives";

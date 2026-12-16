@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CarFront, Download, Printer, UserCheck, Wrench } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Modal } from "@/components/ui/primitives";
 import { formatCurrency, formatDate } from "@/features/admin/constants";
 import { api } from "@/lib/api";
@@ -35,6 +35,7 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
     const inspector = invoice.inspectorSnapshot || {};
     const technician = invoice.technicianSnapshot || {};
     const pkg = invoice.packageLineItem || {};
+    const customServices = invoice.customServicesLineItems || [];
     const parts = invoice.partsLineItems || [];
     const carImage = vehicle.imageUrl || vehicle.makeLogoUrl || "";
 
@@ -48,7 +49,7 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
                 headers: { accept: "application/pdf" }
             });
             if (!(file instanceof Blob) || !file.size || file.type !== "application/pdf") {
-                throw new Error("CarCare did not receive a valid invoice PDF. Please try again.");
+                throw new Error("CarSarthi did not receive a valid invoice PDF. Please try again.");
             }
 
             const url = URL.createObjectURL(file);
@@ -103,9 +104,14 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
                 {/* Web & Printable Invoice Sheet */}
                 <div className="invoice-sheet overflow-hidden rounded-xl border border-border bg-white text-foreground shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-4 bg-[#142640] px-6 py-5 text-white">
-                        <div>
-                            <div className="text-xl font-bold tracking-tight">CarCare</div>
-                            <div className="text-xs text-[#c9d9f0]">Doorstep Vehicle Inspection &amp; Service</div>
+                        <div className="flex items-center gap-3">
+                            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/95 p-1">
+                                <img src="/logo%20carsarathi.png" alt="CarSarthi" className="h-8 w-auto object-contain" />
+                            </span>
+                            <div>
+                                <div className="text-xl font-bold tracking-tight">CarSarthi</div>
+                                <div className="text-xs text-[#c9d9f0]">Your car Our care · Doorstep Vehicle Inspection &amp; Service</div>
+                            </div>
                         </div>
                         <div className="text-right">
                             <div className="text-sm font-bold tracking-wider uppercase">Service Invoice</div>
@@ -198,12 +204,32 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
                                 <tbody className="divide-y divide-border">
                                     <tr>
                                         <td className="px-3.5 py-2.5 font-medium">
-                                            Service Package: {pkg.name || "Vehicle Service"}{pkg.code ? ` (${pkg.code})` : ""}
+                                            <div>
+                                                Service Package{pkg.planModified ? " (Customized Plan)" : ""}: {pkg.name || "Vehicle Service"}{pkg.code ? ` (${pkg.code})` : ""}
+                                            </div>
+                                            {pkg.planModified && pkg.retainedServices?.length > 0 && (
+                                                <div className="mt-0.5 text-[11px] font-normal text-muted-foreground">
+                                                    Included: {pkg.retainedServices.join(", ")}
+                                                </div>
+                                            )}
+                                            {pkg.planModified && pkg.removedServices?.length > 0 && (
+                                                <div className="text-[11px] font-normal text-muted-foreground">
+                                                    Skipped: {pkg.removedServices.join(", ")}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-3.5 py-2.5 text-right">1</td>
                                         <td className="px-3.5 py-2.5 text-right">{formatCurrency(invoice.packageAmount, currency)}</td>
                                         <td className="px-3.5 py-2.5 text-right font-semibold">{formatCurrency(invoice.packageAmount, currency)}</td>
                                     </tr>
+                                    {customServices.map((svc, idx) => (
+                                        <tr key={`custom-${idx}`}>
+                                            <td className="px-3.5 py-2.5">Custom Service: {svc.name}{svc.notes ? ` (${svc.notes})` : ""}</td>
+                                            <td className="px-3.5 py-2.5 text-right">1</td>
+                                            <td className="px-3.5 py-2.5 text-right">{formatCurrency(svc.amount, currency)}</td>
+                                            <td className="px-3.5 py-2.5 text-right font-semibold">{formatCurrency(svc.amount, currency)}</td>
+                                        </tr>
+                                    ))}
                                     {Number(invoice.laborAmount) > 0 && (
                                         <tr>
                                             <td className="px-3.5 py-2.5">Additional Approved Service Labor</td>
@@ -229,6 +255,12 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
                                 <span>Package Amount</span>
                                 <span className="font-medium text-foreground">{formatCurrency(invoice.packageAmount, currency)}</span>
                             </div>
+                            {Number(invoice.customServicesAmount) > 0 && (
+                                <div className="flex w-full max-w-xs justify-between text-muted-foreground">
+                                    <span>Custom Services</span>
+                                    <span className="font-medium text-foreground">{formatCurrency(invoice.customServicesAmount, currency)}</span>
+                                </div>
+                            )}
                             <div className="flex w-full max-w-xs justify-between text-muted-foreground">
                                 <span>Labor Amount</span>
                                 <span className="font-medium text-foreground">{formatCurrency(invoice.laborAmount, currency)}</span>

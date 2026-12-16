@@ -22,15 +22,30 @@ export const TIME_SLOTS = Object.freeze([
 ]);
 
 const requiredPartSchema = new mongoose.Schema({
+    catalogItemId: { type: mongoose.Schema.Types.ObjectId, ref: "CatalogItem", default: null },
     name: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
     quantity: { type: Number, required: true, min: 1, max: 100 },
     estimatedUnitCost: { type: Number, required: true, min: 0, max: 1_000_000 },
+    isManualNewItem: { type: Boolean, default: false },
+    notes: { type: String, trim: true, maxlength: 200, default: "" }
+}, { _id: false });
+
+const customServiceItemSchema = new mongoose.Schema({
+    catalogItemId: { type: mongoose.Schema.Types.ObjectId, ref: "CatalogItem", default: null },
+    name: { type: String, required: true, trim: true, minlength: 1, maxlength: 160 },
+    estimatedCost: { type: Number, min: 0, max: 10_000_000, default: 0 },
+    isManualNewItem: { type: Boolean, default: false },
     notes: { type: String, trim: true, maxlength: 200, default: "" }
 }, { _id: false });
 
 const inspectionReportSchema = new mongoose.Schema({
     findings: { type: String, required: true, trim: true, minlength: 5, maxlength: 2000 },
     recommendedServices: { type: [{ type: String, trim: true, maxlength: 160 }], default: [] },
+    planModified: { type: Boolean, default: false },
+    modifiedPackagePrice: { type: Number, min: 0, max: 10_000_000, default: null },
+    retainedChecklistItems: { type: [{ type: String, trim: true, maxlength: 160 }], default: [] },
+    removedChecklistItems: { type: [{ type: String, trim: true, maxlength: 160 }], default: [] },
+    addedCustomServices: { type: [customServiceItemSchema], default: [] },
     requiresParts: { type: Boolean, default: false },
     requiredParts: { type: [requiredPartSchema], default: [] },
     estimatedLaborCost: { type: Number, min: 0, max: 10_000_000, default: 0 },
@@ -69,6 +84,17 @@ const serviceRequestSchema = new mongoose.Schema({
         vehicleCategories: { type: [String], default: undefined },
         requiresInspection: Boolean,
         includedChecklist: { type: [String], default: undefined },
+        includedItems: {
+            type: [{
+                catalogItemId: { type: mongoose.Schema.Types.ObjectId, default: null },
+                name: String,
+                itemType: String,
+                unitPrice: Number,
+                quantity: Number
+            }],
+            default: undefined
+        },
+        calculatedItemsTotal: { type: Number, default: 0 },
         recommendedIntervalKm: Number,
         recommendedIntervalMonths: Number,
         warrantyDays: Number

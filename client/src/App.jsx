@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthLayout, SiteShell } from "@/components/SiteShell";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { AnonymousOnly, RequireRole } from "@/features/auth/guards";
@@ -25,7 +25,7 @@ const DashboardLayout = page(dashboardPages, "DashboardLayout");
 const DashboardPage = page(dashboardPages, "DashboardPage");
 
 const policies = [
-    ["privacy", "Privacy Policy", "The approved policy will explain what personal data CarCare collects, how it is used, and how customers can exercise their privacy rights."],
+    ["privacy", "Privacy Policy", "The approved policy will explain what personal data Car Sarthi India collects, how it is used, and how customers can exercise their privacy rights."],
     ["terms", "Terms and Conditions", "The approved terms will explain account responsibilities and the terms for requesting a service."],
     ["cancellation-refunds", "Cancellation and Refund Policy", "The approved policy will explain when a service can be cancelled and when refunds are available."],
     ["service-warranty", "Service and Warranty Policy", "The approved policy will describe the scope of service and any warranty terms."]
@@ -101,6 +101,9 @@ export default function App() {
                                         {config.items.slice(1).map(([path]) => (
                                             <Route key={path} path={path} element={<DashboardPage role={role} section={path} />} />
                                         ))}
+                                        {role === "customer" && (
+                                            <Route path="my-vehicles" element={<Navigate to="/customer/book-service" replace />} />
+                                        )}
                                     </Route>
                                 </Route>
                             ))}

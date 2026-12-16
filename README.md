@@ -1,10 +1,10 @@
-# CarCare authentication milestone
+# Car Sarthi India authentication milestone
 
-CarCare provides one authentication system for customers, inspectors, technicians, and administrators. The client includes public information pages and four guarded workspaces. The health endpoint, MongoDB configuration, role and account status definitions, Argon2id helper, and Brevo service remain the foundation.
+Car Sarthi India provides one authentication system for customers, inspectors, technicians, and administrators. The client includes public information pages and four guarded workspaces. The health endpoint, MongoDB configuration, role and account status definitions, Argon2id helper, and Brevo service remain the foundation.
 
 ## Start locally
 
-Use Node.js 22.12 or newer and a MongoDB replica set. Signup verification uses a transaction to consume the pending registration and create the verified user together. A single-node replica set is sufficient for local development. Use a dedicated development database and initialize its replica set before starting CarCare.
+Use Node.js 22.12 or newer and a MongoDB replica set. Signup verification uses a transaction to consume the pending registration and create the verified user together. A single-node replica set is sufficient for local development. Use a dedicated development database and initialize its replica set before starting Car Sarthi India.
 
 In `server/.env`, retain your existing settings and add the values shown in `server/.env.example`. When working locally, use `NODE_ENV=development`, `CLIENT_URL=http://localhost:3000`, and `APP_URL=http://localhost:3000`. Generate a random 32-byte hexadecimal secret and keep it in the server environment.
 
@@ -35,10 +35,13 @@ The client listens on port 3000 and proxies `/api` to port 8000. For deployment,
 | `AUTH_SECRET` | Required 64-character hexadecimal server secret for OTP HMACs, CSRF and principal rate limits. |
 | `SESSION_SAME_SITE` | `lax` by default. Also supports `strict` and production HTTPS `none`. |
 | `TRUST_PROXY` | Optional Express proxy trust setting. Leave blank for a direct connection. |
+| `API_RATE_LIMIT_MAX` | Global request allowance per resolved client IP and window. Defaults to 1200 outside tests. |
+| `API_RATE_LIMIT_WINDOW_SECONDS` | Global rate-limit window in seconds. Defaults to 300 outside tests. |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | One-time administrator initializer inputs. |
 | `DEV_SEED_DB_NAME` | Explicit confirmation of the development database. Must match `DB_NAME`. |
 | `DEV_ADMIN_PASSWORD`, `DEV_CUSTOMER_PASSWORD`, `DEV_INSPECTOR_PASSWORD`, `DEV_TECHNICIAN_PASSWORD` | Local seed passwords, 15 to 128 characters. |
 | `VITE_API_BASE_URL` | Optional public frontend API URL. Defaults to `/api`. |
+| `APP_NAME`, `BREVO_SENDER_NAME` | Set both to `Car Sarthi India` on the backend for branded transactional emails and sender display. |
 
 Existing database, origin and Brevo settings remain required for their respective features. Configure your Brevo API key, verified sender and app branding before trying real signup or password recovery.
 

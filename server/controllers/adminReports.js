@@ -10,6 +10,7 @@ import { ROLES } from "../middleware/role.js";
 import { condition, fail } from "../utills/auth.js";
 import { isBookingDate } from "../utills/bookingSchedule.js";
 import { enrichInvoices, serializeInvoiceSummary } from "../services/invoicePdf.js";
+import { buildAdminReportExcelBuffer } from "../services/reportExcel.js";
 import { buildAdminReportPdfBuffer } from "../services/reportPdf.js";
 
 const INDIA_CLOCK = new Intl.DateTimeFormat("en-CA", {
@@ -108,7 +109,14 @@ const serializeStaff = (user, profile, distanceKm, assignedAt) => {
     };
 };
 
-const collectReportData = async (query) => {
+const serializeReportInvoice = (invoice) => ({
+    ...serializeInvoiceSummary(invoice),
+    customerId: invoice.customerId ? String(invoice.customerId) : null,
+    inspectorId: invoice.inspectorId ? String(invoice.inspectorId) : null,
+    technicianId: invoice.technicianId ? String(invoice.technicianId) : null
+});
+
+const collectReportData = async (query, { limit = 200 } = {}) => {
     const range = parseReportRange(query);
 
     const caseConditions = [];
@@ -133,9 +141,10 @@ const collectReportData = async (query) => {
 
     if (range.q) {
         const pattern = new RegExp(escapeRegex(range.q), "i");
-        const [matchedUsers, matchedProfiles] = await Promise.all([
+        const [matchedUsers, matchedProfiles, matchedInvoiceCases] = await Promise.all([
             User.find({ $or: [{ name: pattern }, { email: pattern }, { phone: pattern }] }).select("_id role").lean(),
-            StaffProfile.find({ $or: [{ employeeId: pattern }, { serviceAreas: pattern }, { skills: pattern }] }).select("userId").lean()
+            StaffProfile.find({ $or: [{ employeeId: pattern }, { serviceAreas: pattern }, { skills: pattern }] }).select("userId").lean(),
+            Invoice.distinct("serviceRequestId", { invoiceNumber: pattern })
         ]);
         const customerIds = matchedUsers.filter((u) => u.role === ROLES.CUSTOMER).map((u) => u._id);
         const staffIds = [
@@ -152,8 +161,10 @@ const collectReportData = async (query) => {
             { "location.formattedAddress": pattern },
             { "inspectionReport.findings": pattern },
             { "inspectionReport.requiredParts.name": pattern },
+            { "inspectionReport.addedCustomServices.name": pattern },
             { serviceNotes: pattern }
         ];
+        if (matchedInvoiceCases.length) caseSearchOr.push({ _id: condition("$in", matchedInvoiceCases) });
         if (customerIds.length) caseSearchOr.push({ customerId: condition("$in", customerIds) });
         if (staffIds.length) {
             caseSearchOr.push({ assignedInspectorId: condition("$in", staffIds) });
@@ -186,12 +197,15 @@ const collectReportData = async (query) => {
     const caseFilter = caseConditions.length > 1 ? { $and: caseConditions } : (caseConditions[0] || {});
     const billFilter = billConditions.length > 1 ? { $and: billConditions } : (billConditions[0] || {});
 
-    const [rawCases, rawBills] = await Promise.all([
-        ServiceRequest.find(caseFilter).sort({ createdAt: -1 }).limit(200).lean(),
-        Invoice.find(billFilter).sort({ issuedAt: -1 }).limit(200).lean()
-    ]);
+    const casesQuery = ServiceRequest.find(caseFilter).sort({ createdAt: -1, _id: -1 }).lean();
+    const billsQuery = Invoice.find(billFilter).sort({ issuedAt: -1, _id: -1 }).lean();
+    if (limit) {
+        casesQuery.limit(limit);
+        billsQuery.limit(limit);
+    }
+    const [rawCases, rawBills] = await Promise.all([casesQuery, billsQuery]);
 
-    const enrichedBills = (await enrichInvoices(rawBills)).map(serializeInvoiceSummary);
+    const enrichedBills = (await enrichInvoices(rawBills)).map(serializeReportInvoice);
     const billMap = new Map(enrichedBills.map((b) => [String(b.serviceRequestId), b]));
 
     const missingBillIds = rawCases
@@ -201,7 +215,7 @@ const collectReportData = async (query) => {
         const linked = await enrichInvoices(
             await Invoice.find({ serviceRequestId: condition("$in", missingBillIds) }).lean()
         );
-        for (const inv of linked.map(serializeInvoiceSummary)) {
+        for (const inv of linked.map(serializeReportInvoice)) {
             billMap.set(String(inv.serviceRequestId), inv);
         }
     }
@@ -247,6 +261,7 @@ const collectReportData = async (query) => {
         return {
             id: String(b._id),
             bookingReference: b.bookingReference,
+            customerId: String(b.customerId),
             status: b.status,
             scheduledDate: b.scheduledDate,
             timeSlot: b.timeSlot,
@@ -271,10 +286,13 @@ const collectReportData = async (query) => {
                 makeLogoUrl: vSnap.makeLogoUrl || inv?.vehicleSnapshot?.makeLogoUrl || mk?.logoUrl || ""
             },
             package: b.packageSnapshot,
+            packageId: b.packageId ? String(b.packageId) : null,
+            inspectorId: b.assignedInspectorId ? String(b.assignedInspectorId) : null,
             assignedInspector: serializeStaff(inspector, inspectorProfile, b.assignedInspectorDistanceKm, b.inspectorAssignedAt),
             inspectionCompletedAt: b.inspectionCompletedAt ?? null,
             inspectionReport: b.inspectionReport ?? null,
             quotationDecision: b.quotationDecision ?? { decision: "pending", decidedAt: null, reason: "" },
+            technicianId: b.assignedTechnicianId ? String(b.assignedTechnicianId) : null,
             assignedTechnician: serializeStaff(technician, technicianProfile, b.assignedTechnicianDistanceKm, b.technicianAssignedAt),
             serviceNotes: b.serviceNotes ?? "",
             completedAt: b.completedAt ?? null,
@@ -311,10 +329,15 @@ export const adminReportHandlers = () => ({
 
     downloadReportPdf: async (req, res) => {
         try {
-            const report = await collectReportData(req.query);
-            const buffer = await buildAdminReportPdfBuffer(report);
+            const report = await collectReportData(req.query, { limit: null });
+            const matchedCaseIds = new Set(report.cases.map(({ id }) => id));
+            const unmatchedBills = report.bills.filter(({ serviceRequestId }) => !matchedCaseIds.has(serviceRequestId));
+            const billingCases = unmatchedBills.length ? await ServiceRequest.find({
+                _id: condition("$in", unmatchedBills.map(({ serviceRequestId }) => serviceRequestId))
+            }).select("packageId packageSnapshot scheduledDate status inspectionReport.addedCustomServices").lean() : [];
+            const buffer = await buildAdminReportPdfBuffer({ ...report, billingCases });
             const tag = (report.range.date || report.range.month || report.range.period || "report").replace(/[^a-zA-Z0-9_-]/g, "-");
-            const filename = `CarCare-Report-${tag}.pdf`;
+            const filename = `CarSarthi-Report-${tag}.pdf`;
             res.setHeader("Content-Type", "application/pdf");
             res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
             res.setHeader("X-Content-Type-Options", "nosniff");
@@ -322,6 +345,22 @@ export const adminReportHandlers = () => ({
             return res.send(buffer);
         } catch {
             return fail(res, 500, "REPORT_PDF_FAILED", "Could not export report PDF.");
+        }
+    },
+
+    downloadReportExcel: async (req, res) => {
+        try {
+            const report = await collectReportData(req.query, { limit: null });
+            const buffer = await buildAdminReportExcelBuffer(report);
+            const tag = (report.range.date || report.range.month || report.range.period || "report").replace(/[^a-zA-Z0-9_-]/g, "-");
+            const filename = `CarSarthi-Report-${tag}.xlsx`;
+            res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Content-Length", String(buffer.length));
+            return res.send(buffer);
+        } catch {
+            return fail(res, 500, "REPORT_EXCEL_FAILED", "Could not export report Excel.");
         }
     }
 });

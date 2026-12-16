@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import ExcelJS from "exceljs";
 import User from "../models/User.js";
 import { StaffProfile } from "../models/StaffProfile.js";
 import { CustomerVehicle } from "../models/CustomerVehicle.js";
@@ -293,7 +294,40 @@ test("admin reports endpoint enforces RBAC, filters today/date/week/month/search
     const pdfRes = await adminBrowser.raw(`/admin/reports/pdf?period=date&date=${today}`);
     assert.equal(pdfRes.status, 200);
     assert.equal(pdfRes.contentType, "application/pdf");
-    assert.match(pdfRes.disposition, new RegExp(`CarCare-Report-${today}\\.pdf`));
+    assert.match(pdfRes.disposition, new RegExp(`CarSarthi-Report-${today}\\.pdf`));
     assert.equal(pdfRes.buffer.subarray(0, 5).toString(), "%PDF-");
     assert.ok(pdfRes.buffer.subarray(-32).toString().includes("%%EOF"));
+    assert.match(pdfRes.buffer.toString("latin1"), /\/Type \/Pages\s+\/Count 1\b/);
+    // Verify required-parts list is omitted from the exported report PDF
+    assert.equal(pdfRes.buffer.toString("latin1").includes("Ceramic Brake Pads"), false);
+
+    // Consolidated Excel export
+    const excelRes = await adminBrowser.raw(`/admin/reports/excel?period=date&date=${today}`);
+    assert.equal(excelRes.status, 200);
+    assert.equal(excelRes.contentType, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    assert.match(excelRes.disposition, new RegExp(`CarSarthi-Report-${today}\\.xlsx`));
+    assert.equal(excelRes.buffer.subarray(0, 2).toString("ascii"), "PK");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(excelRes.buffer);
+    const sheet = workbook.getWorksheet("Cases & Visits");
+    const column = (name) => sheet.getRow(1).values.indexOf(name);
+    const row = sheet.getRow(2);
+    assert.equal(row.getCell(column("Case ID")).value, sr.bookingReference);
+    assert.equal(row.getCell(column("Customer ID")).value, String(customer._id));
+    assert.equal(row.getCell(column("Inspector ID")).value, "CC-INS-7701");
+    assert.equal(row.getCell(column("Technician ID")).value, "CC-TEC-7702");
+    assert.equal(row.getCell(column("Parts Price")).value, 1400);
+    assert.equal(row.getCell(column("Total")).value, 4199);
+    assert.equal(row.getCell(column("Invoice Number")).value, "CC-INV-77001");
+
+    const { _id, ...template } = sr.toObject();
+    await ServiceRequest.insertMany(Array.from({ length: 201 }, (_, index) => ({
+        ...template,
+        bookingReference: `CC-BULK-${index}`
+    })));
+    const bulk = await adminBrowser.raw("/admin/reports/excel?period=all&q=CC-BULK");
+    assert.equal(bulk.status, 200);
+    const bulkWorkbook = new ExcelJS.Workbook();
+    await bulkWorkbook.xlsx.load(bulk.buffer);
+    assert.equal(bulkWorkbook.getWorksheet("Cases & Visits").rowCount, 202);
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { MapPin, Plus, Star, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
+import { ChangePasswordOtpCard } from "@/components/ChangePasswordOtpCard";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -86,6 +87,8 @@ export function CustomerProfilePage() {
                     </div>
                 ))}
             </dl>
+
+            <ChangePasswordOtpCard email={user.email} />
 
             <Card className="grid gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { MapPin } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
 import { Badge, Button, Card, ErrorBanner, Input, Loading, Select } from "@/components/ui/primitives";
 import { api } from "@/lib/api";

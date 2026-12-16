@@ -169,7 +169,7 @@ export const customerVehicleHandlers = () => ({
         return res.status(201).json({
             vehicle: serializeVehicle(created, makeMap, modelMap),
             message: isCustomRequest
-                ? "Vehicle saved! We also notified the CarCare team to add this car model to the catalog."
+                ? "Vehicle saved! We also notified the CarSarthi team to add this car model to the catalog."
                 : "Vehicle added to your garage."
         });
     },

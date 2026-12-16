@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { DashboardShortcut } from "@/features/dashboard/DashboardShortcut";
+import { useDashboardCountRefresh } from "@/features/dashboard/useDashboardAlerts";
 import { api } from "@/lib/api";
 import { formatDate } from "./constants";
 
@@ -34,24 +36,30 @@ export function AdminOverviewPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
-    const load = useCallback(async (signal) => {
-        setLoading(true);
-        setError("");
+    const load = useCallback(async (silent = false, signal) => {
+        if (!silent) {
+            setLoading(true);
+            setError("");
+        }
         try {
             const response = await api.get("/admin/dashboard", { signal });
-            setData(response);
+            if (!signal?.aborted) setData(response);
         } catch (err) {
-            if (err.name !== "CanceledError" && err.name !== "AbortError") setError(err.message);
+            if (!silent && !signal?.aborted) setError(err.message);
         } finally {
-            setLoading(false);
+            if (!silent && !signal?.aborted) setLoading(false);
         }
     }, []);
 
     useEffect(() => {
         const controller = new AbortController();
-        void load(controller.signal);
+        void load(false, controller.signal);
         return () => controller.abort();
     }, [load]);
+    useDashboardCountRefresh(load);
+
+    const metrics = data?.metrics;
+    const packages = metrics?.catalog;
 
     return (
         <div className="grid gap-6">
@@ -59,19 +67,21 @@ export function AdminOverviewPage() {
                 <div>
                     <h2 className="text-xl font-semibold">Welcome, {user.name}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                        Manage CarCare customers, inspectors, technicians, service packages, and administrator security from one workspace.
+                        Manage CarSarthi customers, inspectors, technicians, service packages, and administrator security from one workspace.
                     </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                    <Button asChild variant="outline"><Link to="/admin/assignments">Assignments</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/enquiries">Guest Enquiries</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/service-requests">Service History</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/invoices">Invoices</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/reports">Operational Reports</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/service-packages">Service Packages</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/vehicles">Car Catalog</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/inspectors">Inspectors</Link></Button>
-                    <Button asChild variant="outline"><Link to="/admin/technicians">Technicians</Link></Button>
+                <div role="group" aria-label="Dashboard shortcuts" className="flex flex-wrap gap-2">
+                    <DashboardShortcut to="/admin/assignments" count={metrics?.bookings?.active} unit="active">Assignments</DashboardShortcut>
+                    <DashboardShortcut to="/admin/enquiries" count={metrics?.enquiries?.total}>Guest Enquiries</DashboardShortcut>
+                    <DashboardShortcut to="/admin/service-requests" count={metrics?.bookings?.total}>Service History</DashboardShortcut>
+                    <DashboardShortcut to="/admin/invoices" count={metrics?.invoices?.total}>Invoices</DashboardShortcut>
+                    <DashboardShortcut to="/admin/reports" count={metrics?.bookings?.total} unit="cases">Operational Reports</DashboardShortcut>
+                    <DashboardShortcut to="/admin/service-packages" count={packages && packages.activePackages + packages.inactivePackages}>Service Packages</DashboardShortcut>
+                    <DashboardShortcut to="/admin/parts" count={metrics?.partsCatalog?.items}>Parts &amp; Prices</DashboardShortcut>
+                    <DashboardShortcut to="/admin/vehicles" count={metrics?.vehicleCatalog?.totalModels}>Car Catalog</DashboardShortcut>
+                    <DashboardShortcut to="/admin/customers" count={metrics?.customers?.total}>Customers</DashboardShortcut>
+                    <DashboardShortcut to="/admin/inspectors" count={metrics?.inspectors?.total}>Inspectors</DashboardShortcut>
+                    <DashboardShortcut to="/admin/technicians" count={metrics?.technicians?.total}>Technicians</DashboardShortcut>
                     <Button asChild><Link to="/admin/settings">Security & MFA</Link></Button>
                 </div>
             </Card>

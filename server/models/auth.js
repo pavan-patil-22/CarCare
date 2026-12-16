@@ -55,6 +55,15 @@ const authAudit = new Schema({
     createdAt: { type: Date, required: true, expires: 90 * 24 * 60 * 60 }
 }, { versionKey: false });
 
+const passwordChangeOtp = new Schema({
+    _id: String,
+    userId: { type: Schema.Types.ObjectId, required: true, index: true },
+    otpHash: { type: String, required: true },
+    attempts: { type: Number, required: true, default: 5 },
+    sentAt: { type: Date, required: true },
+    expiresAt: ttl
+}, { versionKey: false });
+
 authAudit.index({ createdAt: -1 });
 
 export const PendingRegistration = model("PendingRegistration", pendingRegistration);
@@ -62,3 +71,4 @@ export const AuthSession = model("AuthSession", authSession);
 export const AuthMfaChallenge = model("AuthMfaChallenge", authMfaChallenge);
 export const AuthLimit = model("AuthLimit", authLimit);
 export const AuthAudit = model("AuthAudit", authAudit);
+export const PasswordChangeOtp = model("PasswordChangeOtp", passwordChangeOtp);

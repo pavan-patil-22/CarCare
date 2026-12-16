@@ -53,10 +53,24 @@ export const assignmentRejectSchema = z.strictObject({
     reason: z.string().trim().max(300).optional().default("")
 });
 
+const optionalCatalogItemId = z.union([z.null(), z.literal(""), z.string().regex(/^[a-f\d]{24}$/i)])
+    .optional()
+    .transform((v) => (v ? v : null));
+
 const requiredPartSchema = z.strictObject({
+    catalogItemId: optionalCatalogItemId,
     name: z.string().trim().min(1).max(120),
     quantity: z.coerce.number().int().min(1).max(100).default(1),
     estimatedUnitCost: z.coerce.number().min(0).max(1_000_000).default(0),
+    isManualNewItem: z.boolean().optional().default(false),
+    notes: z.string().trim().max(200).optional().default("")
+});
+
+const customServiceSchema = z.strictObject({
+    catalogItemId: optionalCatalogItemId,
+    name: z.string().trim().min(1).max(160),
+    estimatedCost: z.coerce.number().min(0).max(10_000_000).default(0),
+    isManualNewItem: z.boolean().optional().default(false),
     notes: z.string().trim().max(200).optional().default("")
 });
 
@@ -64,6 +78,11 @@ export const inspectionReportSchema = z.strictObject({
     otp: z.string().trim().regex(/^\d{6}$/),
     findings: z.string().trim().min(5).max(2000),
     recommendedServices: z.array(z.string().trim().min(1).max(160)).max(30).default([]),
+    planModified: z.boolean().optional().default(false),
+    modifiedPackagePrice: z.union([z.null(), z.coerce.number().min(0).max(10_000_000)]).optional().default(null),
+    retainedChecklistItems: z.array(z.string().trim().min(1).max(160)).max(40).optional().default([]),
+    removedChecklistItems: z.array(z.string().trim().min(1).max(160)).max(40).optional().default([]),
+    addedCustomServices: z.array(customServiceSchema).max(30).optional().default([]),
     requiresParts: z.boolean().default(false),
     requiredParts: z.array(requiredPartSchema).max(30).default([]),
     estimatedLaborCost: z.coerce.number().min(0).max(10_000_000).default(0)

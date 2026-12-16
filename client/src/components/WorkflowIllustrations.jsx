@@ -48,7 +48,7 @@ const WORKFLOW_STEPS = [
     {
         step: "03",
         title: "Review your quote",
-        summary: "You inspect the findings, required parts, and estimated labor cost first. Only after you approve does CarCare dispatch a technician.",
+        summary: "You inspect the findings, required parts, and estimated labor cost first. Only after you approve does CarSarthi dispatch a technician.",
         highlights: ["Quote includes package, parts and labour", "Approve or decline the quotation", "Email prompt for pending approval"],
         renderSvg: () => (
             <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
@@ -90,14 +90,14 @@ const WORKFLOW_STEPS = [
     {
         step: "05",
         title: "View your invoice",
-        summary: "Upon completion, CarCare generates your itemized bill with car photo, inspector & technician names, opens it in-page, and emails the PDF.",
+        summary: "Upon completion, CarSarthi generates your itemized bill with car photo, inspector & technician names, opens it in-page, and emails the PDF.",
         highlights: ["View, print, or download PDF in-page", "Car catalog image & team details included", "Automatic PDF attachment sent to email"],
         renderSvg: () => (
             <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
                 <rect x="26" y="14" width="88" height="102" rx="8" fill="#ffffff" stroke="#bed6fa" strokeWidth="1.5" />
                 <rect x="26" y="14" width="88" height="22" rx="8" fill="#142640" />
                 <rect x="26" y="28" width="88" height="8" fill="#142640" />
-                <text x="36" y="29" fill="#ffffff" fontSize="8.5" fontWeight="700">CARCARE BILL</text>
+                <text x="36" y="29" fill="#ffffff" fontSize="8.5" fontWeight="700">CARSARTHI BILL</text>
                 <rect x="36" y="44" width="34" height="22" rx="4" fill="#eef4fd" stroke="#bed6fa" />
                 <rect x="76" y="46" width="28" height="5" rx="2.5" fill="#cbd8ea" />
                 <rect x="76" y="55" width="22" height="5" rx="2.5" fill="#cbd8ea" />
@@ -117,7 +117,7 @@ const WORKFLOW_STEPS = [
     }
 ];
 
-export function SystemWorkflowSvgShowcase({ heading = "How CarCare Works", embedded = false }) {
+export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", embedded = false }) {
     const [activeIndex, setActiveIndex] = useState(0);
     const tabs = useRef([]);
     const id = useId();

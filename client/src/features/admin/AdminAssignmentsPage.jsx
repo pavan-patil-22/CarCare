@@ -59,7 +59,11 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
     const v = item.vehicle || {};
     const carImg = v.imageUrl || v.makeLogoUrl || "";
     const inspector = item.assignedInspector;
+    const pendingInspector = !inspector ? item.pendingInspector : null;
     const technician = item.assignedTechnician;
+    const pendingTechnician = !technician ? item.pendingTechnician : null;
+    const activeInspector = inspector || pendingInspector;
+    const activeTechnician = technician || pendingTechnician;
     const report = item.inspectionReport;
 
     const tabs = [
@@ -157,29 +161,38 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
                         <div className="flex items-center gap-2 font-semibold text-sm">
                             <UserCheck size={16} className="text-primary" aria-hidden="true" /> Inspector Assignment &amp; Report
                         </div>
-                        {inspector ? (
+                        {activeInspector ? (
                             <div className="grid gap-3 rounded-lg border border-border bg-muted/25 p-3 text-xs sm:grid-cols-2">
                                 <div className="flex items-start gap-3">
-                                    <StaffMiniAvatar staff={inspector} fallbackIcon={UserCheck} />
+                                    <StaffMiniAvatar staff={activeInspector} fallbackIcon={UserCheck} />
                                     <div className="grid gap-0.5">
                                         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                                            <span>{inspector.name}</span>
-                                            <Badge variant="info">{inspector.employeeId}</Badge>
+                                            <span>{activeInspector.name}</span>
+                                            <Badge variant="info">{activeInspector.employeeId}</Badge>
+                                            {pendingInspector && <Badge variant="warning">Offer Pending Acceptance</Badge>}
                                         </div>
-                                        <div>{inspector.email}</div>
-                                        <div>Phone: {inspector.phone || "—"}</div>
-                                        <div>Distance at dispatch: {inspector.distanceKm !== null ? `${inspector.distanceKm} km` : "—"}</div>
+                                        <div>{activeInspector.email}</div>
+                                        <div>Phone: {activeInspector.phone || "—"}</div>
+                                        <div>Distance at dispatch: {activeInspector.distanceKm !== null ? `${activeInspector.distanceKm} km` : "—"}</div>
                                     </div>
                                 </div>
                                 <div className="grid gap-1">
-                                    <div><strong>Experience:</strong> {inspector.yearsOfExperience ?? 0} yr(s) · Availability: {inspector.availabilityStatus || "—"}</div>
-                                    <div><strong>Service Areas:</strong> {inspector.serviceAreas?.length ? inspector.serviceAreas.join(", ") : "—"}</div>
-                                    <div><strong>Skills:</strong> {inspector.skills?.length ? inspector.skills.join(", ") : "—"}</div>
-                                    <div><strong>Assigned At:</strong> {inspector.assignedAt ? formatDate(inspector.assignedAt, true) : "—"}</div>
+                                    <div><strong>Experience:</strong> {activeInspector.yearsOfExperience ?? 0} yr(s) · Availability: {activeInspector.availabilityStatus || "—"}</div>
+                                    <div><strong>Service Areas:</strong> {activeInspector.serviceAreas?.length ? activeInspector.serviceAreas.join(", ") : "—"}</div>
+                                    <div><strong>Skills:</strong> {activeInspector.skills?.length ? activeInspector.skills.join(", ") : "—"}</div>
+                                    <div>
+                                        <strong>{pendingInspector ? "Offered At:" : "Assigned At:"}</strong>{" "}
+                                        {activeInspector.assignedAt ? formatDate(activeInspector.assignedAt, true) : "—"}
+                                    </div>
+                                    {pendingInspector?.expiresAt && (
+                                        <div className="text-[#855800]">
+                                            <strong>Accept Before:</strong> {formatDate(pendingInspector.expiresAt, true)}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : (
-                            <p className="notice text-xs">No inspector is currently confirmed on this case.</p>
+                            <p className="notice text-xs">No inspector is currently assigned on this case.</p>
                         )}
 
                         {report ? (
@@ -239,25 +252,34 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
                         <div className="flex items-center gap-2 font-semibold text-sm">
                             <Wrench size={16} className="text-primary" aria-hidden="true" /> Technician Assignment &amp; Service Completion
                         </div>
-                        {technician ? (
+                        {activeTechnician ? (
                             <div className="grid gap-3 rounded-lg border border-border bg-muted/25 p-3 text-xs sm:grid-cols-2">
                                 <div className="flex items-start gap-3">
-                                    <StaffMiniAvatar staff={technician} fallbackIcon={Wrench} />
+                                    <StaffMiniAvatar staff={activeTechnician} fallbackIcon={Wrench} />
                                     <div className="grid gap-0.5">
                                         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                                            <span>{technician.name}</span>
-                                            <Badge variant="info">{technician.employeeId}</Badge>
+                                            <span>{activeTechnician.name}</span>
+                                            <Badge variant="info">{activeTechnician.employeeId}</Badge>
+                                            {pendingTechnician && <Badge variant="warning">Offer Pending Acceptance</Badge>}
                                         </div>
-                                        <div>{technician.email}</div>
-                                        <div>Phone: {technician.phone || "—"}</div>
-                                        <div>Distance at dispatch: {technician.distanceKm !== null ? `${technician.distanceKm} km` : "—"}</div>
+                                        <div>{activeTechnician.email}</div>
+                                        <div>Phone: {activeTechnician.phone || "—"}</div>
+                                        <div>Distance at dispatch: {activeTechnician.distanceKm !== null ? `${activeTechnician.distanceKm} km` : "—"}</div>
                                     </div>
                                 </div>
                                 <div className="grid gap-1">
-                                    <div><strong>Experience:</strong> {technician.yearsOfExperience ?? 0} yr(s) · Availability: {technician.availabilityStatus || "—"}</div>
-                                    <div><strong>Service Areas:</strong> {technician.serviceAreas?.length ? technician.serviceAreas.join(", ") : "—"}</div>
-                                    <div><strong>Skills:</strong> {technician.skills?.length ? technician.skills.join(", ") : "—"}</div>
-                                    <div><strong>Assigned At:</strong> {technician.assignedAt ? formatDate(technician.assignedAt, true) : "—"}</div>
+                                    <div><strong>Experience:</strong> {activeTechnician.yearsOfExperience ?? 0} yr(s) · Availability: {activeTechnician.availabilityStatus || "—"}</div>
+                                    <div><strong>Service Areas:</strong> {activeTechnician.serviceAreas?.length ? activeTechnician.serviceAreas.join(", ") : "—"}</div>
+                                    <div><strong>Skills:</strong> {activeTechnician.skills?.length ? activeTechnician.skills.join(", ") : "—"}</div>
+                                    <div>
+                                        <strong>{pendingTechnician ? "Offered At:" : "Assigned At:"}</strong>{" "}
+                                        {activeTechnician.assignedAt ? formatDate(activeTechnician.assignedAt, true) : "—"}
+                                    </div>
+                                    {pendingTechnician?.expiresAt && (
+                                        <div className="text-[#855800]">
+                                            <strong>Accept Before:</strong> {formatDate(pendingTechnician.expiresAt, true)}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : (
@@ -504,8 +526,28 @@ export function AdminAssignmentsPage() {
                         const carImg = v.imageUrl || v.makeLogoUrl || "";
                         const insp = item.assignedInspector;
                         const tech = item.assignedTechnician;
-                        const pendingInspOffer = !insp ? item.offerHistory?.find((o) => o.role === "inspector" && o.status === "pending") : null;
+                        const pendingInspOffer = !insp ? item.offerHistory?.find((o) => (!o.role || o.role === "inspector") && o.status === "pending") : null;
                         const pendingTechOffer = !tech ? item.offerHistory?.find((o) => o.role === "technician" && o.status === "pending") : null;
+                        const pendingInsp = item.pendingInspector || (pendingInspOffer ? {
+                            id: pendingInspOffer.staffId,
+                            name: pendingInspOffer.staffName,
+                            email: pendingInspOffer.staffEmail,
+                            phone: pendingInspOffer.staffPhone,
+                            employeeId: pendingInspOffer.staffEmployeeId,
+                            distanceKm: pendingInspOffer.distanceKm,
+                            expiresAt: pendingInspOffer.expiresAt
+                        } : null);
+                        const pendingTech = item.pendingTechnician || (pendingTechOffer ? {
+                            id: pendingTechOffer.staffId,
+                            name: pendingTechOffer.staffName,
+                            email: pendingTechOffer.staffEmail,
+                            phone: pendingTechOffer.staffPhone,
+                            employeeId: pendingTechOffer.staffEmployeeId,
+                            distanceKm: pendingTechOffer.distanceKm,
+                            expiresAt: pendingTechOffer.expiresAt
+                        } : null);
+                        const shownInsp = insp || pendingInsp;
+                        const shownTech = tech || pendingTech;
 
                         return (
                             <Card key={item.id} className="grid gap-4">
@@ -600,47 +642,50 @@ export function AdminAssignmentsPage() {
                                                     <Badge variant="success">Report Submitted</Badge>
                                                 ) : insp ? (
                                                     <Badge variant="info">Assigned</Badge>
-                                                ) : pendingInspOffer ? (
-                                                    <Badge variant="warning">Offer Pending</Badge>
+                                                ) : pendingInsp ? (
+                                                    <Badge variant="warning">Pending Acceptance</Badge>
                                                 ) : (
                                                     <Badge variant="neutral">Unassigned</Badge>
                                                 )}
                                             </div>
 
-                                            {insp ? (
+                                            {shownInsp ? (
                                                 <div className="grid gap-1.5">
+                                                    {!insp && pendingInsp && (
+                                                        <div className="rounded-lg border border-[#f0d59b] bg-[#fff9ea] px-2.5 py-1.5 text-[11px] font-medium text-[#855800]">
+                                                            Assigned / offered — awaiting acceptance{pendingInsp.expiresAt ? ` (expires ${formatDate(pendingInsp.expiresAt, true)})` : ""}
+                                                        </div>
+                                                    )}
                                                     <div className="flex items-center gap-2.5">
-                                                        <StaffMiniAvatar staff={insp} fallbackIcon={UserCheck} />
+                                                        <StaffMiniAvatar staff={shownInsp} fallbackIcon={UserCheck} />
                                                         <div className="min-w-0">
-                                                            <div className="truncate text-sm font-semibold">{insp.name}</div>
+                                                            <div className="truncate text-sm font-semibold">{shownInsp.name || "Nearby inspector"}</div>
                                                             <div className="flex flex-wrap items-center gap-1.5">
-                                                                <Badge variant="info">{insp.employeeId}</Badge>
-                                                                {insp.distanceKm !== null && <span className="text-muted-foreground">{insp.distanceKm} km</span>}
+                                                                {shownInsp.employeeId && <Badge variant="info">{shownInsp.employeeId}</Badge>}
+                                                                {shownInsp.distanceKm !== null && shownInsp.distanceKm !== undefined && (
+                                                                    <span className="text-muted-foreground">{shownInsp.distanceKm} km</span>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div className="text-muted-foreground">{insp.email}</div>
-                                                    {insp.phone && (
-                                                        <a href={`tel:${insp.phone}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                                                            <Phone size={12} /> {insp.phone}
+                                                    {shownInsp.email && <div className="text-muted-foreground">{shownInsp.email}</div>}
+                                                    {shownInsp.phone && (
+                                                        <a href={`tel:${shownInsp.phone}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                                                            <Phone size={12} /> {shownInsp.phone}
                                                         </a>
                                                     )}
-                                                    <div className="text-muted-foreground">
-                                                        <ShieldCheck size={12} className="mr-1 inline text-[#176439]" />
-                                                        {insp.yearsOfExperience ?? 0} yr(s) exp · {insp.skills?.slice(0, 3).join(", ") || "General"}
-                                                    </div>
+                                                    {(shownInsp.yearsOfExperience !== undefined || shownInsp.skills?.length > 0) && (
+                                                        <div className="text-muted-foreground">
+                                                            <ShieldCheck size={12} className="mr-1 inline text-[#176439]" />
+                                                            {shownInsp.yearsOfExperience ?? 0} yr(s) exp · {shownInsp.skills?.slice(0, 3).join(", ") || "General"}
+                                                        </div>
+                                                    )}
                                                     {item.inspectionReport && (
                                                         <div className="rounded border border-border bg-card p-2 text-muted-foreground">
                                                             <strong className="text-foreground">Est. Quote:</strong> {formatCurrency(item.inspectionReport.estimatedTotalCost, item.package?.currency)}
                                                             {" · "}Decision: <strong className="capitalize text-foreground">{item.quotationDecision?.decision || "pending"}</strong>
                                                         </div>
                                                     )}
-                                                </div>
-                                            ) : pendingInspOffer ? (
-                                                <div className="rounded-lg border border-[#f0d59b] bg-[#fff9ea] p-2.5 text-[#855800]">
-                                                    Offered to <strong>{pendingInspOffer.staffName || "nearby inspector"}</strong>
-                                                    {pendingInspOffer.staffEmployeeId ? ` (${pendingInspOffer.staffEmployeeId})` : ""}
-                                                    {pendingInspOffer.distanceKm !== null ? ` · ${pendingInspOffer.distanceKm} km away` : ""}.
                                                 </div>
                                             ) : (
                                                 <p className="text-muted-foreground">No inspector assigned yet.</p>
@@ -663,46 +708,49 @@ export function AdminAssignmentsPage() {
                                                     <Badge variant="success">Completed</Badge>
                                                 ) : tech ? (
                                                     <Badge variant="info">Assigned</Badge>
-                                                ) : pendingTechOffer ? (
-                                                    <Badge variant="warning">Offer Pending</Badge>
+                                                ) : pendingTech ? (
+                                                    <Badge variant="warning">Pending Acceptance</Badge>
                                                 ) : (
                                                     <Badge variant="neutral">Waiting</Badge>
                                                 )}
                                             </div>
 
-                                            {tech ? (
+                                            {shownTech ? (
                                                 <div className="grid gap-1.5">
+                                                    {!tech && pendingTech && (
+                                                        <div className="rounded-lg border border-[#f0d59b] bg-[#fff9ea] px-2.5 py-1.5 text-[11px] font-medium text-[#855800]">
+                                                            Assigned / offered — awaiting acceptance{pendingTech.expiresAt ? ` (expires ${formatDate(pendingTech.expiresAt, true)})` : ""}
+                                                        </div>
+                                                    )}
                                                     <div className="flex items-center gap-2.5">
-                                                        <StaffMiniAvatar staff={tech} fallbackIcon={Wrench} />
+                                                        <StaffMiniAvatar staff={shownTech} fallbackIcon={Wrench} />
                                                         <div className="min-w-0">
-                                                            <div className="truncate text-sm font-semibold">{tech.name}</div>
+                                                            <div className="truncate text-sm font-semibold">{shownTech.name || "Nearby technician"}</div>
                                                             <div className="flex flex-wrap items-center gap-1.5">
-                                                                <Badge variant="info">{tech.employeeId}</Badge>
-                                                                {tech.distanceKm !== null && <span className="text-muted-foreground">{tech.distanceKm} km</span>}
+                                                                {shownTech.employeeId && <Badge variant="info">{shownTech.employeeId}</Badge>}
+                                                                {shownTech.distanceKm !== null && shownTech.distanceKm !== undefined && (
+                                                                    <span className="text-muted-foreground">{shownTech.distanceKm} km</span>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div className="text-muted-foreground">{tech.email}</div>
-                                                    {tech.phone && (
-                                                        <a href={`tel:${tech.phone}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                                                            <Phone size={12} /> {tech.phone}
+                                                    {shownTech.email && <div className="text-muted-foreground">{shownTech.email}</div>}
+                                                    {shownTech.phone && (
+                                                        <a href={`tel:${shownTech.phone}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                                                            <Phone size={12} /> {shownTech.phone}
                                                         </a>
                                                     )}
-                                                    <div className="text-muted-foreground">
-                                                        <ShieldCheck size={12} className="mr-1 inline text-[#176439]" />
-                                                        {tech.yearsOfExperience ?? 0} yr(s) exp · {tech.skills?.slice(0, 3).join(", ") || "General"}
-                                                    </div>
+                                                    {(shownTech.yearsOfExperience !== undefined || shownTech.skills?.length > 0) && (
+                                                        <div className="text-muted-foreground">
+                                                            <ShieldCheck size={12} className="mr-1 inline text-[#176439]" />
+                                                            {shownTech.yearsOfExperience ?? 0} yr(s) exp · {shownTech.skills?.slice(0, 3).join(", ") || "General"}
+                                                        </div>
+                                                    )}
                                                     {item.completedAt && (
                                                         <div className="rounded border border-[#b7e2c7] bg-[#eefaf2] p-2 text-[#176439]">
                                                             Completed {formatDate(item.completedAt, true)}
                                                         </div>
                                                     )}
-                                                </div>
-                                            ) : pendingTechOffer ? (
-                                                <div className="rounded-lg border border-[#f0d59b] bg-[#fff9ea] p-2.5 text-[#855800]">
-                                                    Offered to <strong>{pendingTechOffer.staffName || "nearby technician"}</strong>
-                                                    {pendingTechOffer.staffEmployeeId ? ` (${pendingTechOffer.staffEmployeeId})` : ""}
-                                                    {pendingTechOffer.distanceKm !== null ? ` · ${pendingTechOffer.distanceKm} km away` : ""}.
                                                 </div>
                                             ) : (
                                                 <p className="text-muted-foreground">

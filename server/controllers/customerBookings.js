@@ -15,6 +15,7 @@ import { ASSIGNMENT_STATUS, AssignmentRequest } from "../models/AssignmentReques
 import { ROLES } from "../middleware/role.js";
 import { advanceExpiredOffers, offerToNextInspector, offerToNextTechnician } from "../services/assignmentEngine.js";
 import { enrichInvoices, sendInvoicePdfResponse, serializeInvoiceSummary } from "../services/invoicePdf.js";
+import { getBookingQuote } from "../services/bookingQuote.js";
 import { audit, condition, fail, sign } from "../utills/auth.js";
 import { inspectionSchedule, isBookingDate } from "../utills/bookingSchedule.js";
 import { decryptSecret, encryptSecret } from "../utills/mfa.js";
@@ -142,6 +143,7 @@ const hydrateBookings = async (bookings, secret) => {
             inspectorAssignedAt: b.inspectorAssignedAt ?? null,
             inspectionCompletedAt: b.inspectionCompletedAt ?? null,
             inspectionReport: b.inspectionReport ?? null,
+            quote: getBookingQuote(b.packageSnapshot, b.inspectionReport),
             quotationDecision: b.quotationDecision ?? null,
             technicianAssignedAt: b.technicianAssignedAt ?? null,
             serviceNotes: b.serviceNotes ?? "",
@@ -165,6 +167,37 @@ const hydrateBookings = async (bookings, secret) => {
 };
 
 export const customerBookingHandlers = ({ config, send }) => ({
+    updates: async (req, res) => {
+        const customerId = req.user._id;
+        await advanceExpiredOffers({ customerId });
+        const bookings = await ServiceRequest.find({ customerId })
+            .select("bookingReference status assignedInspectorId assignedTechnicianId inspectionReport.submittedAt")
+            .lean();
+        const staffIds = bookings.map((booking) => booking.status === BOOKING_STATUS.INSPECTOR_ASSIGNED
+            ? booking.assignedInspectorId
+            : booking.status === BOOKING_STATUS.TECHNICIAN_ASSIGNED ? booking.assignedTechnicianId : null
+        ).filter(Boolean);
+        const completedIds = bookings.filter((booking) => booking.status === BOOKING_STATUS.COMPLETED).map(({ _id }) => _id);
+        const [staff, invoices] = await Promise.all([
+            staffIds.length ? User.find({ _id: condition("$in", staffIds) }).select("name").lean() : [],
+            completedIds.length ? Invoice.find({ customerId, serviceRequestId: condition("$in", completedIds) })
+                .select("serviceRequestId invoiceNumber").lean() : []
+        ]);
+        const staffMap = new Map(staff.map(({ _id, name }) => [String(_id), { name }]));
+        const invoiceMap = new Map(invoices.map(({ serviceRequestId, invoiceNumber }) => [String(serviceRequestId), { invoiceNumber }]));
+        return res.json({
+            items: bookings.map((booking) => ({
+                id: String(booking._id),
+                bookingReference: booking.bookingReference,
+                status: booking.status,
+                hasReport: Boolean(booking.inspectionReport?.submittedAt),
+                assignedInspector: staffMap.get(String(booking.assignedInspectorId)),
+                assignedTechnician: staffMap.get(String(booking.assignedTechnicianId)),
+                invoice: invoiceMap.get(String(booking._id))
+            }))
+        });
+    },
+
     list: async (req, res) => {
         await advanceExpiredOffers({ customerId: req.user._id });
         const bookings = await ServiceRequest.find({ customerId: req.user._id })
@@ -271,6 +304,8 @@ export const customerBookingHandlers = ({ config, send }) => ({
                     vehicleCategories: servicePkg.vehicleCategories,
                     requiresInspection: servicePkg.requiresInspection,
                     includedChecklist: servicePkg.includedChecklist,
+                    includedItems: servicePkg.includedItems ?? [],
+                    calculatedItemsTotal: servicePkg.calculatedItemsTotal ?? 0,
                     recommendedIntervalKm: servicePkg.recommendedIntervalKm,
                     recommendedIntervalMonths: servicePkg.recommendedIntervalMonths,
                     warrantyDays: servicePkg.warrantyDays
@@ -451,7 +486,10 @@ export const customerBookingHandlers = ({ config, send }) => ({
             await booking.save({ session });
 
             await AssignmentRequest.updateMany(
-                { serviceRequestId: booking._id, status: ASSIGNMENT_STATUS.PENDING },
+                {
+                    serviceRequestId: booking._id,
+                    status: condition("$in", [ASSIGNMENT_STATUS.PENDING, ASSIGNMENT_STATUS.ACCEPTED])
+                },
                 { $set: { status: ASSIGNMENT_STATUS.CANCELLED, respondedAt: new Date() } },
                 { session }
             );
@@ -484,5 +522,34 @@ export const customerBookingHandlers = ({ config, send }) => ({
         const invoice = await Invoice.findOne({ _id: id, customerId: req.user._id }).lean();
         if (!invoice) return fail(res, 404, "NOT_FOUND", "Invoice not found.");
         return sendInvoicePdfResponse(res, invoice, config.uploadsDir);
+    },
+
+    summary: async (req, res) => {
+        const customerId = req.user._id;
+        const [vehicles, bookings, reports, quotations, invoices, addresses] = await Promise.all([
+            CustomerVehicle.countDocuments({ userId: customerId }),
+            ServiceRequest.countDocuments({ customerId }),
+            ServiceRequest.countDocuments({ customerId, inspectionCompletedAt: condition("$ne", null) }),
+            ServiceRequest.countDocuments({
+                customerId,
+                $or: [
+                    { status: BOOKING_STATUS.AWAITING_CUSTOMER_APPROVAL },
+                    { "quotationDecision.decision": condition("$in", ["approved", "rejected"]) }
+                ]
+            }),
+            Invoice.countDocuments({ customerId }),
+            CustomerAddress.countDocuments({ userId: customerId })
+        ]);
+        return res.json({
+            counts: {
+                vehicles,
+                bookings,
+                reports,
+                quotations,
+                payments: invoices,
+                invoices,
+                addresses
+            }
+        });
     }
 });

@@ -74,9 +74,9 @@ export const buildInvoicePdfBuffer = async (invoice, uploadsDir = "") => {
 
         // Header banner
         doc.rect(0, 0, doc.page.width, 92).fill("#142640");
-        doc.fillColor("#ffffff").fontSize(22).font("Helvetica-Bold").text("CarCare", 48, 28);
+        doc.fillColor("#ffffff").fontSize(22).font("Helvetica-Bold").text("CarSarthi", 48, 28);
         doc.fontSize(10).font("Helvetica").fillColor("#c9d9f0")
-            .text("Doorstep Vehicle Inspection & Service", 48, 56);
+            .text("Your car Our care · Doorstep Vehicle Inspection & Service", 48, 56);
         doc.fillColor("#ffffff").fontSize(16).font("Helvetica-Bold")
             .text("SERVICE INVOICE", 340, 32, { align: "right", width: 207 });
         doc.fontSize(10).font("Helvetica")
@@ -182,11 +182,15 @@ export const buildInvoicePdfBuffer = async (invoice, uploadsDir = "") => {
         };
 
         drawRow(
-            `Service Package: ${invoice.packageLineItem.name} (${invoice.packageLineItem.code})`,
+            `Service Package${invoice.packageLineItem?.planModified ? " (Customized Plan)" : ""}: ${invoice.packageLineItem.name} (${invoice.packageLineItem.code})`,
             1,
             invoice.packageAmount,
             invoice.packageAmount
         );
+
+        for (const svc of invoice.customServicesLineItems || []) {
+            drawRow(`Custom Service: ${svc.name}${svc.notes ? ` (${svc.notes})` : ""}`, 1, svc.amount, svc.amount);
+        }
 
         if (invoice.laborAmount > 0) {
             drawRow("Additional Approved Service Labor", 1, invoice.laborAmount, invoice.laborAmount);
@@ -201,6 +205,11 @@ export const buildInvoicePdfBuffer = async (invoice, uploadsDir = "") => {
         doc.text("Package Amount:", 330, y, { width: 125, align: "right" });
         doc.fillColor("#172337").text(formatMoney(invoice.packageAmount, invoice.currency), 460, y, { width: 78, align: "right" });
         y += 16;
+        if (Number(invoice.customServicesAmount) > 0) {
+            doc.fillColor("#4b5c72").text("Custom Services:", 330, y, { width: 125, align: "right" });
+            doc.fillColor("#172337").text(formatMoney(invoice.customServicesAmount, invoice.currency), 460, y, { width: 78, align: "right" });
+            y += 16;
+        }
         doc.fillColor("#4b5c72").text("Labor Amount:", 330, y, { width: 125, align: "right" });
         doc.fillColor("#172337").text(formatMoney(invoice.laborAmount, invoice.currency), 460, y, { width: 78, align: "right" });
         y += 16;
@@ -222,7 +231,7 @@ export const buildInvoicePdfBuffer = async (invoice, uploadsDir = "") => {
         }
 
         doc.font("Helvetica").fontSize(8.5).fillColor("#64748b")
-            .text("Thank you for choosing CarCare doorstep vehicle service.", 48, 765, { align: "center", width: 499 });
+            .text("Thank you for choosing CarSarthi (Your car Our care).", 48, 765, { align: "center", width: 499 });
 
         doc.end();
     });
@@ -234,6 +243,7 @@ export const serializeInvoiceSummary = (inv) => inv ? ({
     bookingReference: inv.bookingReference,
     serviceRequestId: String(inv.serviceRequestId),
     packageAmount: inv.packageAmount,
+    customServicesAmount: inv.customServicesAmount ?? 0,
     laborAmount: inv.laborAmount,
     partsAmount: inv.partsAmount,
     totalAmount: inv.totalAmount,
@@ -246,6 +256,7 @@ export const serializeInvoiceSummary = (inv) => inv ? ({
     inspectorSnapshot: inv.inspectorSnapshot ?? null,
     technicianSnapshot: inv.technicianSnapshot ?? null,
     packageLineItem: inv.packageLineItem ?? null,
+    customServicesLineItems: inv.customServicesLineItems ?? [],
     partsLineItems: inv.partsLineItems ?? [],
     serviceNotes: inv.serviceNotes ?? ""
 }) : null;

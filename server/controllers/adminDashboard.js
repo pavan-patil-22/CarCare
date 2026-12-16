@@ -6,7 +6,9 @@ import { ServicePackage } from "../models/ServicePackage.js";
 import { VehicleMake } from "../models/VehicleMake.js";
 import { VehicleModel } from "../models/VehicleModel.js";
 import { VehicleSuggestion } from "../models/VehicleSuggestion.js";
-import { ServiceRequest } from "../models/ServiceRequest.js";
+import { CatalogItem } from "../models/CatalogItem.js";
+import { CatalogItemRequest } from "../models/CatalogItemRequest.js";
+import { BOOKING_STATUS, ServiceRequest } from "../models/ServiceRequest.js";
 import { Invoice } from "../models/Invoice.js";
 import { Enquiry } from "../models/Enquiry.js";
 import { ACCOUNT_STATUS } from "../accountStatus.js";
@@ -40,6 +42,12 @@ const ADMIN_AUDIT_EVENTS = [
     "service_package_updated",
     "service_package_status_changed",
     "service_package_deleted",
+    "catalog_item_created",
+    "catalog_item_updated",
+    "catalog_item_status_changed",
+    "catalog_item_deleted",
+    "catalog_item_request_approved",
+    "catalog_item_request_dismissed",
     "vehicle_make_created",
     "vehicle_make_updated",
     "vehicle_model_created",
@@ -78,7 +86,10 @@ export const adminDashboardHandlers = () => ({
             totalMakes,
             totalModels,
             pendingCarRequests,
+            totalCatalogItems,
+            pendingPartRequests,
             totalServiceRequests,
+            activeServiceRequests,
             totalInvoices,
             totalEnquiries,
             pendingEnquiries,
@@ -102,7 +113,12 @@ export const adminDashboardHandlers = () => ({
             VehicleMake.countDocuments(),
             VehicleModel.countDocuments(),
             VehicleSuggestion.countDocuments({ status: "pending" }),
+            CatalogItem.countDocuments(),
+            CatalogItemRequest.countDocuments({ status: "pending" }),
             ServiceRequest.countDocuments(),
+            ServiceRequest.countDocuments({ status: condition("$nin", [
+                BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.QUOTATION_REJECTED
+            ]) }),
             Invoice.countDocuments(),
             Enquiry.countDocuments(),
             Enquiry.countDocuments({ emailReply: null }),
@@ -177,8 +193,13 @@ export const adminDashboardHandlers = () => ({
                     totalModels,
                     pendingCarRequests
                 },
+                partsCatalog: {
+                    items: totalCatalogItems,
+                    pendingRequests: pendingPartRequests
+                },
                 bookings: {
-                    total: totalServiceRequests
+                    total: totalServiceRequests,
+                    active: activeServiceRequests
                 },
                 invoices: {
                     total: totalInvoices

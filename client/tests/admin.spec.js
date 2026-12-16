@@ -61,6 +61,27 @@ test("admin manages categories, packages, staff invitation onboarding, and setti
     await expect(staffPage.getByRole("heading", { name: "Welcome, Invited Inspector" })).toBeVisible();
     await staffContext.close();
 
+    // Manage Parts & Prices catalog and verify package builder computes total while letting admin override final price
+    await page.getByRole("link", { name: "Parts & Prices", exact: true }).first().click();
+    await expect(page).toHaveURL(carcare.origin + "/admin/parts");
+    await page.getByRole("button", { name: /Add Part \/ Service/ }).click();
+    await page.getByLabel("Item name").fill("Synthetic Engine Oil");
+    await page.getByLabel("Price per unit").fill("2400");
+    await page.getByRole("button", { name: "Save item" }).click();
+    await expect(page.getByText("Catalog item added.")).toBeVisible();
+
+    await page.getByRole("link", { name: "Service Packages", exact: true }).first().click();
+    await page.getByRole("button", { name: "Add Package" }).click();
+    await page.getByLabel("Package name").fill("Oil Care Package");
+    await page.getByLabel("Detailed description").fill("Includes synthetic engine oil selected directly from parts catalog.");
+    await page.getByLabel(/Synthetic Engine Oil/).check();
+    await expect(page.getByLabel("Base price")).toHaveValue("2400");
+    await page.getByLabel("Base price").fill("2199");
+    await page.getByRole("button", { name: "Save package" }).click();
+    await expect(page.getByText("Oil Care Package")).toBeVisible();
+    await page.getByRole("link", { name: "Parts & Prices", exact: true }).first().click();
+    await expect(page.getByText(/2,400\.00/)).toBeVisible();
+
     // Admin settings & sessions check
     await page.getByRole("link", { name: "Settings", exact: true }).first().click();
     await expect(page).toHaveURL(carcare.origin + "/admin/settings");

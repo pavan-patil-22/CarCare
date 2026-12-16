@@ -29,13 +29,13 @@ test("guest navigation stays accessible across viewport sizes and service stages
         .evaluateAll((els) => els.map((el) => el.id));
     expect(sectionOrder).toEqual(["home", "services", "about", "how-it-works", "contact", "faq"]);
     await desktop.getByRole("link", { name: "Contact Us" }).click();
-    await expect(page.getByTitle(/CarCare location map/i)).toBeVisible();
+    await expect(page.getByTitle(/CarSarthi location map/i)).toBeVisible();
 
     await page.setViewportSize({ width: 320, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const menu = page.getByRole("button", { name: "Open menu" });
     await menu.click();
-    const drawer = page.getByRole("dialog", { name: "CarCare menu" });
+    const drawer = page.getByRole("dialog", { name: "CarSarthi menu" });
     await expect(drawer).toHaveCSS("animation-name", "none");
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
@@ -53,7 +53,7 @@ test("guest navigation stays accessible across viewport sizes and service stages
     await page.locator("#site-header").getByRole("link", { name: "Login", exact: true }).click();
     await expect(page).toHaveURL(carcare.origin + "/login");
     await expect(desktop.getByRole("link", { name: "Services", exact: true })).toBeVisible();
-    await expect(page.getByRole("img", { name: "CarCare doorstep service illustration" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "CarSarthi doorstep service illustration" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
     const loginSection = page.locator("#main-content > section");
     const loginBox = await loginSection.boundingBox();

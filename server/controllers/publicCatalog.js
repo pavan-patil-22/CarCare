@@ -62,6 +62,14 @@ export const publicCatalogHandlers = ({ config }) => ({
                 estimatedDurationMinutes: p.estimatedDurationMinutes,
                 requiresInspection: Boolean(p.requiresInspection),
                 includedChecklist: p.includedChecklist ?? [],
+                includedItems: (p.includedItems ?? []).map((item) => ({
+                    catalogItemId: item.catalogItemId ? String(item.catalogItemId) : null,
+                    name: item.name,
+                    itemType: item.itemType || "service",
+                    unitPrice: Number(item.unitPrice ?? 0),
+                    quantity: Number(item.quantity ?? 1)
+                })),
+                calculatedItemsTotal: Number(p.calculatedItemsTotal ?? 0),
                 recommendedIntervalKm: p.recommendedIntervalKm ?? null,
                 recommendedIntervalMonths: p.recommendedIntervalMonths ?? null,
                 warrantyDays: p.warrantyDays ?? 0,
@@ -161,7 +169,7 @@ export const publicCatalogHandlers = ({ config }) => ({
         });
 
         return res.status(201).json({
-            message: "Thanks! Your car name has been sent to the CarCare team for review.",
+            message: "Thanks! Your car name has been sent to the CarSarthi team for review.",
             suggestionId: String(created._id)
         });
     }

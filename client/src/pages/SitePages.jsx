@@ -13,6 +13,8 @@ const benefits = [
     [FileCheck2, "Itemized digital invoice", "View and download your bill after the service."]
 ];
 
+const aboutWorkshop = "Established in 2007, CarSarthi is an automobile workshop in Marol, Andheri East, Mumbai. The team handles routine maintenance, mechanical and accident repairs, bodywork and painting, air-conditioning repairs, and vehicle inspections.";
+
 function Catalog({ user }) {
     const bookTo = user ? (user.role === "customer" ? "/customer/book-service" : `/${user.role}`) : "/register";
     const bookLabel = user ? (user.role === "customer" ? "Continue to booking" : "Open dashboard") : "Create account to book";
@@ -46,11 +48,16 @@ function ContactGrid() {
                         <MapPin size={17} className="text-primary" aria-hidden="true" /> Visit or reach our Mumbai hub
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                        Military Rd, Mumbai, Maharashtra 400059
+                        CTS No. 308, Atul Compound, Military Road, opposite Deepti Wine Shop, Marol, Andheri East, Mumbai 400059
                     </p>
+                    <p className="mt-2 text-sm text-muted-foreground">Monday–Saturday, 9 am–9 pm</p>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                        <a className="text-link" href="tel:+917992158647">+91 79921 58647</a>
+                        <a className="text-link" href="mailto:jmdautogarage@gmail.com">jmdautogarage@gmail.com</a>
+                    </div>
                 </div>
                 <iframe
-                    title="CarCare location map — Military Rd, Mumbai, Maharashtra 400059"
+                    title="CarSarthi location map — Military Rd, Mumbai, Maharashtra 400059"
                     src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3583.2503783028833!2d72.8836778!3d19.1174917!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3be7c810e46dc3cb%3A0x849bac6a580aa36e!2sMilitary%20Rd%2C%20Mumbai%2C%20Maharashtra%20400059!5e1!3m2!1sen!2sin!4v1796839177682!5m2!1sen!2sin"
                     className="h-[360px] w-full border-0 sm:h-[450px]"
                     allowFullScreen
@@ -151,7 +158,7 @@ export function HomePage() {
                 <div className="wrap grid gap-6">
                     <div>
                         <h2 className="section-title" id="home-about">About Us</h2>
-                        <p className="copy mt-2">CarCare brings vehicle inspection and approved service right to your doorstep.</p>
+                        <p className="copy mt-2">{aboutWorkshop}</p>
                     </div>
                     <AboutCards />
                 </div>
@@ -214,7 +221,7 @@ export function ServicesPage() {
 
 export function AboutPage() {
     return (
-        <ContentPage title="About Us" intro="CarCare brings the vehicle inspection and approved service to your doorstep.">
+        <ContentPage title="About Us" intro={aboutWorkshop}>
             <AboutCards />
         </ContentPage>
     );
@@ -230,7 +237,7 @@ export function HowItWorksPage() {
 
 export function ContactPage() {
     return (
-        <ContentPage title="Contact Us" wide intro="Have a question about a service or booking? Send an enquiry and CarCare can reply by email or WhatsApp.">
+        <ContentPage title="Contact Us" wide intro="Have a question about a service or booking? Send an enquiry and CarSarthi can reply by email or WhatsApp.">
             <ContactGrid />
         </ContentPage>
     );

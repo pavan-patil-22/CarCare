@@ -6,6 +6,7 @@ import { ServiceCategory } from "../../server/models/ServiceCategory.js";
 import { ServicePackage } from "../../server/models/ServicePackage.js";
 import { VehicleMake } from "../../server/models/VehicleMake.js";
 import { inspectionSchedule } from "../../server/utills/bookingSchedule.js";
+import { hashPassword } from "../../server/utills/password.js";
 import { browserEmail, password, test } from "./fixtures.js";
 
 const login = async (page, email, value = password) => {
@@ -132,20 +133,20 @@ test("customer books service, shares OTP for inspector report with parts, techni
     await techPage.getByRole("button", { name: /Update availability/ }).click();
     await expect(techPage.getByText("Availability and location updated.")).toBeVisible();
 
-    // 2. Customer adds vehicle and books service
+    // 2. Customer adds vehicle inside Book Service and books service
     const custContext = await newContext();
     const custPage = await custContext.newPage();
     await custPage.goto(carcare.origin + "/login");
     await login(custPage, browserEmail("customer"));
-    await custPage.getByRole("link", { name: "My Vehicles" }).click();
+    await expect(custPage.getByRole("link", { name: "My Vehicles" })).toHaveCount(0);
+    await custPage.getByRole("link", { name: "Book Service" }).click();
     await custPage.getByRole("button", { name: /Add Vehicle/ }).click();
     await custPage.getByLabel("Car company").selectOption({ label: "Honda" });
     await custPage.getByLabel("Car model").selectOption({ label: "City (sedan)" });
     await custPage.getByLabel("Registration number").fill("KA01HM2026");
     await custPage.getByRole("button", { name: "Save vehicle" }).click();
-    await expect(custPage.getByText("KA01HM2026")).toBeVisible();
+    await expect(custPage.getByText("KA01HM2026").first()).toBeVisible();
 
-    await custPage.getByRole("link", { name: "Book Service" }).click();
     await custPage.getByRole("button", { name: /View full package: 30-Point Doorstep Check/ }).click();
     const packageDialog = custPage.getByRole("dialog", { name: "30-Point Doorstep Check" });
     await expect(packageDialog.getByText("Brake pad inspection")).toBeVisible();
@@ -179,7 +180,11 @@ test("customer books service, shares OTP for inspector report with parts, techni
     await expect(packageDialog.getByText("Battery health test")).toBeVisible();
     await packageDialog.getByRole("button", { name: "Close dialog" }).click();
 
-    // 3. Inspector accepts -> Customer reveals 6-digit OTP -> Inspector submits report with required parts
+    // 3. Admin checks pending assignment before acceptance -> Inspector accepts & customizes customer plan -> Customer approves
+    await adminPage.getByRole("link", { name: "Assignments" }).click();
+    await expect(adminPage.getByText("Pending Acceptance").first()).toBeVisible();
+    await expect(adminPage.getByText("CC-INS-9001").first()).toBeVisible();
+
     await inspPage.getByRole("link", { name: "Incoming Requests" }).click();
     await expect(inspPage.getByText("Gate 3 parking near security desk")).toBeVisible();
     await inspPage.getByRole("button", { name: "Accept Inspection" }).click();
@@ -201,15 +206,29 @@ test("customer books service, shares OTP for inspector report with parts, techni
     await inspPage.getByLabel("Customer 6-digit verification OTP").fill(inspectionOtp);
     await inspPage.getByLabel("Inspection findings").fill("Front brake pads are worn out and need replacement.");
     await inspPage.getByLabel("Parts replacement required").check();
+    await expect(inspPage.getByText(/ask about the part or price to admin/i)).toBeVisible();
     await inspPage.getByPlaceholder("Brake pad set").fill("Front Brake Pad Kit");
     await inspPage.getByRole("button", { name: /Verify OTP & Submit Report/ }).click();
     await expect(inspPage.getByText(/sent to the customer for approval/i)).toBeVisible();
 
-    // 4. Customer reviews report & clicks Approve Quotation -> Technician accepts & completes with OTP & generates PDF bill
+    // Admin sees Inspector's manual item request under Parts & Prices -> New Item Requests and can edit & accept it
+    await adminPage.getByRole("link", { name: "Parts & Prices", exact: true }).first().click();
+    await adminPage.getByRole("button", { name: /New Item Requests/ }).click();
+    await expect(adminPage.getByText("Front Brake Pad Kit")).toBeVisible();
+    await adminPage.getByRole("button", { name: /Edit & Accept/ }).first().click();
+    await adminPage.getByLabel("Price per unit").fill("2650");
+    await adminPage.getByRole("button", { name: /Approve & Add to Catalog/ }).click();
+    await expect(adminPage.getByText(/added to the Parts & Services catalog/i)).toBeVisible();
+
+    // 4. Customer reviews report & clicks Approve Quotation -> Admin sees pending technician offer -> Technician accepts & completes
     await custPage.getByRole("button", { name: "Refresh" }).click();
     await expect(custPage.getByText("Front Brake Pad Kit")).toBeVisible();
     await custPage.getByRole("button", { name: /Approve Quotation & Dispatch Technician/ }).click();
     await expect(custPage.getByText(/dispatched your job to the nearest available technician/i)).toBeVisible();
+
+    await adminPage.getByRole("link", { name: "Assignments", exact: true }).first().click();
+    await adminPage.getByRole("button", { name: "Refresh" }).click();
+    await expect(adminPage.getByText("CC-TEC-9001").first()).toBeVisible();
 
     await techPage.getByRole("link", { name: "Incoming Requests" }).click();
     await expect(techPage.getByText("Front Brake Pad Kit")).toBeVisible();
@@ -307,16 +326,47 @@ test("customer books service, shares OTP for inspector report with parts, techni
         adminPage.waitForEvent("download"),
         adminPage.getByRole("button", { name: "Download PDF Report" }).click()
     ]);
-    expect(reportDownload.suggestedFilename()).toMatch(/^CarCare-Report-.*\.pdf$/);
+    expect(reportDownload.suggestedFilename()).toMatch(/^CarSarthi-Report-.*\.pdf$/);
     expect(await reportDownload.failure()).toBeNull();
     const reportPdf = await readFile(await reportDownload.path());
     expect(reportPdf.subarray(0, 5).toString()).toBe("%PDF-");
     expect(reportPdf.subarray(-32).toString()).toContain("%%EOF");
 
-    // 6. Customer, Inspector, and Technician overview dashboards show charts and queue state
+    const [excelDownload] = await Promise.all([
+        adminPage.waitForEvent("download"),
+        adminPage.getByRole("button", { name: "Export Excel" }).click()
+    ]);
+    expect(excelDownload.suggestedFilename()).toMatch(/^CarSarthi-Report-.*\.xlsx$/);
+    expect(await excelDownload.failure()).toBeNull();
+    const reportXlsx = await readFile(await excelDownload.path());
+    expect(reportXlsx.subarray(0, 2).toString("ascii")).toBe("PK");
+
+    // 6. Customer, Inspector, and Technician overview dashboards + sidebar counts + Email OTP password change
     await custPage.getByRole("link", { name: "Dashboard", exact: true }).click();
     await expect(custPage.getByText("Booking Pipeline Breakdown")).toBeVisible();
     await expect(custPage.getByText("Recent Invoice Totals")).toBeVisible();
+    const shortcuts = custPage.getByRole("group", { name: "Dashboard shortcuts" });
+    await expect(shortcuts.getByRole("link", { name: "View Bookings 1" })).toBeVisible();
+    await expect(shortcuts.getByRole("link", { name: "Manage Vehicles 1" })).toBeVisible();
+    await expect(custPage.locator("#dashboard-sidebar").getByRole("link", { name: "My Bookings", exact: true })).toBeVisible();
+
+    // Notifications center opens cleanly
+    await custPage.getByRole("button", { name: "Notifications" }).click();
+    await expect(custPage.getByText("Notifications", { exact: true })).toBeVisible();
+    await custPage.keyboard.press("Escape");
+
+    // Logged-in customer verifies email OTP to change password (min 5 chars)
+    await custPage.getByRole("link", { name: "Profile", exact: true }).click();
+    await custPage.getByRole("button", { name: /Send Email OTP/ }).click();
+    await expect(custPage.getByRole("status")).toContainText(/6-digit verification code was sent/i);
+    const custOtpMail = carcare.messages.filter((m) => m.recipient === browserEmail("customer") && m.subject === "Verify your email address").at(-1);
+    const pwdChangeOtp = custOtpMail.textContent.match(/Verification code: (\d{6})/)[1];
+    await custPage.getByLabel("Email verification OTP").fill(pwdChangeOtp);
+    await custPage.getByLabel("New password", { exact: true }).fill("New55!");
+    await custPage.getByLabel("Confirm new password").fill("New55!");
+    await custPage.getByRole("button", { name: /Verify OTP & Change Password/ }).click();
+    await expect(custPage.getByRole("status")).toHaveText("Password updated successfully.");
+    await User.updateOne({ email: browserEmail("customer") }, { $set: { passwordHash: await hashPassword(password) } });
 
     await inspPage.getByRole("link", { name: "Dashboard", exact: true }).click();
     await expect(inspPage.getByText("Case Queue Breakdown")).toBeVisible();

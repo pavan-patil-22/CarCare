@@ -19,6 +19,7 @@ export const createInspectorRouter = (dependencies) => {
 
     router.get("/availability", handler.getAvailability);
     router.get("/assignments", handler.listAssignments);
+    router.get("/catalog-items", handler.listCatalogItems);
 
     router.use(requireCsrf(config));
     router.patch("/availability", validate(inspectorAvailabilitySchema), handler.updateAvailability);
@@ -38,6 +39,7 @@ export const createTechnicianRouter = (dependencies) => {
 
     router.get("/availability", handler.getAvailability);
     router.get("/assignments", handler.listAssignments);
+    router.get("/catalog-items", handler.listCatalogItems);
     router.get("/invoices/:id/pdf", handler.downloadInvoicePdf);
 
     router.use(requireCsrf(config));

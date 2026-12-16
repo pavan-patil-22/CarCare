@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Controller } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { Button, InputOTP, InputOTPSlot } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { AuthHeading, FormError, FormField, PasswordField, SubmitButton, useAuthForm } from "./forms";
@@ -20,7 +20,7 @@ export function RegisterPage() {
     const consentError = form.formState.errors.acceptTerms?.message;
     return (
         <>
-            <AuthHeading title="Create a customer account">Register to access your CarCare customer dashboard.</AuthHeading>
+            <AuthHeading title="Create a customer account">Register to access your CarSarthi customer dashboard.</AuthHeading>
             <form className="grid gap-4" noValidate onSubmit={submit(register)}>
                 <FormField form={form} name="name" label="Full name" autoComplete="name" />
                 <FormField form={form} name="email" label="Email address" type="email" autoComplete="email" />

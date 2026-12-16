@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const email = z.string().trim().max(254).pipe(z.email("Enter a valid email address."));
-const password = z.string().min(15, "Use at least 15 characters.").max(128, "Use no more than 128 characters.");
+const password = z.string().min(5, "Use at least 5 characters.").max(128, "Use no more than 128 characters.");
 const confirmPassword = z.string().min(1, "Confirm your password.");
 const passwordsMatch = { path: ["confirmPassword"], message: "The passwords must match." };
 const matching = (values) => values.password === values.confirmPassword;

@@ -132,6 +132,10 @@ export const servicePackageSchema = z.strictObject({
     estimatedDurationMinutes: z.coerce.number().int().min(15).max(1440),
     requiresInspection: z.boolean().default(true),
     includedChecklist: stringList(160, 40).default([]),
+    includedItems: z.array(z.strictObject({
+        catalogItemId: z.string().regex(/^[a-f\d]{24}$/i),
+        quantity: z.coerce.number().int().min(1).max(100).default(1)
+    })).max(60).optional().default([]),
     recommendedIntervalKm: z.union([z.literal(""), z.null(), z.coerce.number().int().min(0).max(500_000)]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
     recommendedIntervalMonths: z.union([z.literal(""), z.null(), z.coerce.number().int().min(0).max(240)]).optional().transform((v) => (v === "" || v === undefined ? null : v)),
     warrantyDays: z.coerce.number().int().min(0).max(3650).default(0),

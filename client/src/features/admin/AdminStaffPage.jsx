@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, Mail, Plus, RefreshCw, Search, ShieldOff, UserCheck, UserX, Wrench } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import {
     Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea
 } from "@/components/ui/primitives";

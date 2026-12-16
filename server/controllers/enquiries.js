@@ -16,7 +16,7 @@ const emailStatus = (reply) => {
 
 export const submitEnquiry = async (req, res) => {
     await Enquiry.create(req.input);
-    return res.status(201).json({ message: "Your enquiry has been sent to CarCare." });
+    return res.status(201).json({ message: "Your enquiry has been sent to CarSarthi." });
 };
 
 export const enquiryHandlers = ({ send }) => ({

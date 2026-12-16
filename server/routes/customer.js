@@ -19,7 +19,9 @@ export const createCustomerRouter = (dependencies) => {
 
     router.get("/vehicles", vehicles.list);
     router.get("/addresses", addresses.list);
+    router.get("/summary", bookings.summary);
     router.get("/bookings", bookings.list);
+    router.get("/bookings/updates", bookings.updates);
     router.get("/bookings/schedule", bookings.schedule);
     router.get("/invoices", bookings.listInvoices);
     router.get("/invoices/:id/pdf", bookings.downloadInvoicePdf);

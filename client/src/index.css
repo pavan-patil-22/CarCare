@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+@media (prefers-reduced-motion: no-preference) {
+    .app-alert-card { animation: app-alert-enter 180ms ease-out both; }
+}
+
+@keyframes app-alert-enter {
+    from { opacity: 0; transform: translateY(8px) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 :root {
     font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     color: #172337;

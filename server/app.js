@@ -21,12 +21,12 @@ export const createApp = async ({ env = process.env, deliver = sendEmail } = {})
     const app = express();
 
     if (config.trustProxy) app.set("trust proxy", config.trustProxy);
-    securityMiddleware(app, config.origin, env.NODE_ENV === "test");
+    securityMiddleware(app, config.origin, env);
     app.use(express.json({ limit: "100kb" }));
     app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 
     app.get("/api/health", (req, res) => {
-        res.json({ success: true, message: "CarCare API is running" });
+        res.json({ success: true, message: "CarSarthi API is running" });
     });
 
     const send = async (template, recipient, fields, attachments = []) => {

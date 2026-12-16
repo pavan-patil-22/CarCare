@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { ServiceCategory } from "../models/ServiceCategory.js";
 import { ServicePackage } from "../models/ServicePackage.js";
+import { CatalogItem } from "../models/CatalogItem.js";
 import { nextSequenceCode } from "../models/Counter.js";
 import { audit, condition, fail } from "../utills/auth.js";
 
@@ -35,6 +36,33 @@ const serializeCategory = (cat, packageCount = 0) => ({
     updatedAt: cat.updatedAt
 });
 
+const resolvePackageCatalogItems = async (includedItemsInput = [], checklistInput = []) => {
+    const catalogIds = includedItemsInput.map((i) => i.catalogItemId);
+    const catalogDocs = catalogIds.length
+        ? await CatalogItem.find({ _id: condition("$in", catalogIds) }).lean()
+        : [];
+    const catalogMap = new Map(catalogDocs.map((c) => [String(c._id), c]));
+    const includedItems = includedItemsInput
+        .map((entry) => {
+            const cat = catalogMap.get(String(entry.catalogItemId));
+            if (!cat) return null;
+            return {
+                catalogItemId: cat._id,
+                name: cat.name,
+                itemType: cat.itemType,
+                unitPrice: Number(cat.unitPrice ?? 0),
+                quantity: Number(entry.quantity ?? 1)
+            };
+        })
+        .filter(Boolean);
+    const calculatedItemsTotal = Number(includedItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0).toFixed(2));
+    const mergedChecklist = [...checklistInput];
+    for (const item of includedItems) {
+        if (!mergedChecklist.includes(item.name)) mergedChecklist.push(item.name);
+    }
+    return { includedItems, calculatedItemsTotal, mergedChecklist };
+};
+
 const serializePackage = (pkg, category) => ({
     id: String(pkg._id),
     code: pkg.code,
@@ -51,6 +79,14 @@ const serializePackage = (pkg, category) => ({
     estimatedDurationMinutes: pkg.estimatedDurationMinutes,
     requiresInspection: Boolean(pkg.requiresInspection),
     includedChecklist: pkg.includedChecklist ?? [],
+    includedItems: (pkg.includedItems ?? []).map((item) => ({
+        catalogItemId: item.catalogItemId ? String(item.catalogItemId) : null,
+        name: item.name,
+        itemType: item.itemType || "service",
+        unitPrice: Number(item.unitPrice ?? 0),
+        quantity: Number(item.quantity ?? 1)
+    })),
+    calculatedItemsTotal: Number(pkg.calculatedItemsTotal ?? 0),
     recommendedIntervalKm: pkg.recommendedIntervalKm ?? null,
     recommendedIntervalMonths: pkg.recommendedIntervalMonths ?? null,
     warrantyDays: pkg.warrantyDays ?? 0,
@@ -203,8 +239,16 @@ export const adminCatalogHandlers = () => ({
 
         const slug = await uniqueSlug(ServicePackage, input.name);
         const code = await nextSequenceCode("service_package", "CC-PKG", 4);
+        const { includedItems, calculatedItemsTotal, mergedChecklist } = await resolvePackageCatalogItems(
+            input.includedItems || [],
+            input.includedChecklist || []
+        );
+
         const created = await ServicePackage.create({
             ...input,
+            includedItems,
+            calculatedItemsTotal,
+            includedChecklist: mergedChecklist,
             code,
             slug,
             createdBy: req.user._id,
@@ -237,9 +281,14 @@ export const adminCatalogHandlers = () => ({
         if (duplicate) return fail(res, 409, "DUPLICATE_PACKAGE", "Another service package already uses this name.");
 
         const slug = await uniqueSlug(ServicePackage, input.name, id);
+        const { includedItems, calculatedItemsTotal, mergedChecklist } = await resolvePackageCatalogItems(
+            input.includedItems || [],
+            input.includedChecklist || []
+        );
+
         const updated = await ServicePackage.findByIdAndUpdate(
             id,
-            { ...input, slug, updatedBy: req.user._id },
+            { ...input, includedItems, calculatedItemsTotal, includedChecklist: mergedChecklist, slug, updatedBy: req.user._id },
             { returnDocument: "after", runValidators: true }
         ).lean();
         if (!updated) return fail(res, 404, "NOT_FOUND", "Service package not found.");

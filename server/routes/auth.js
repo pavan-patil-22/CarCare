@@ -5,7 +5,7 @@ import { registrationHandlers } from "../controllers/registration.js";
 import { staffInvitationHandlers } from "../controllers/staffInvitation.js";
 import { readAuthCookies, requireAuth, requireCsrf, sendCsrf } from "../middleware/auth.js";
 import { MINUTE } from "../config/auth.js";
-import { emailOnly, login, mfaVerify, registration, reset, tokenOnly, validate, verification } from "../validators/auth.js";
+import { changePasswordOtpConfirm, emailOnly, login, mfaVerify, registration, reset, tokenOnly, validate, verification } from "../validators/auth.js";
 
 const limit = (windowMs, max) => rateLimit({
     windowMs,
@@ -37,6 +37,8 @@ export const createAuthRouter = (dependencies) => {
     router.post("/email-change/confirm", limit(15 * MINUTE, 15), validate(tokenOnly), auth.confirmEmailChange);
     router.post("/invitation/inspect", limit(15 * MINUTE, 30), validate(tokenOnly), invitation.inspect);
     router.post("/invitation/accept", limit(15 * MINUTE, 15), validate(reset), invitation.accept);
+    router.post("/change-password/request-otp", requireAuth(config), limit(60 * MINUTE, 10), auth.requestPasswordChangeOtp);
+    router.post("/change-password/confirm", requireAuth(config), limit(15 * MINUTE, 15), validate(changePasswordOtpConfirm), auth.confirmPasswordChangeOtp);
 
     return router;
 };

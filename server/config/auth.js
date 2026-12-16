@@ -38,7 +38,7 @@ export const getAuthConfig = (env) => {
     return {
         production,
         development: env.NODE_ENV === "development",
-        appName: env.APP_NAME || "CarCare",
+        appName: env.APP_NAME || "CarSarthi",
         secret: Buffer.from(secret, "hex"),
         origin: origin.origin,
         trustProxy: env.TRUST_PROXY || false,

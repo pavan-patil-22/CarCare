@@ -5,6 +5,8 @@ import { StaffProfile } from "../models/StaffProfile.js";
 import { CustomerVehicle } from "../models/CustomerVehicle.js";
 import { VehicleMake } from "../models/VehicleMake.js";
 import { VehicleModel } from "../models/VehicleModel.js";
+import { CatalogItem } from "../models/CatalogItem.js";
+import { CatalogItemRequest } from "../models/CatalogItemRequest.js";
 import { nextSequenceCode } from "../models/Counter.js";
 import { Invoice } from "../models/Invoice.js";
 import { ASSIGNMENT_STATUS, AssignmentRequest } from "../models/AssignmentRequest.js";
@@ -124,6 +126,22 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             });
         },
 
+        listCatalogItems: async (req, res) => {
+            if (!isInspector) return fail(res, 403, "FORBIDDEN", "Only inspectors can access the catalog item list.");
+            const items = await CatalogItem.find({ isActive: true }).sort({ itemType: 1, name: 1 }).lean();
+            return res.json({
+                items: items.map((item) => ({
+                    id: String(item._id),
+                    name: item.name,
+                    itemType: item.itemType,
+                    unitPrice: Number(item.unitPrice ?? 0),
+                    currency: item.currency ?? "INR",
+                    unit: item.unit ?? "unit",
+                    sku: item.sku ?? ""
+                }))
+            });
+        },
+
         listAssignments: async (req, res) => {
             await advanceExpiredOffers({ inspectorId: req.user._id, role });
             const offers = await AssignmentRequest.find({
@@ -132,13 +150,17 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             }).sort({ createdAt: -1 }).limit(50).lean();
 
             const hydrated = await hydrateOffers(offers);
+            const isActiveAssigned = (item) =>
+                item.status === ASSIGNMENT_STATUS.ACCEPTED && item.booking?.status === assignedStatus;
+            const isActiveIncoming = (item) =>
+                item.status === ASSIGNMENT_STATUS.PENDING && item.booking?.status === offeredStatus;
             const assigned = hydrated
-                .filter((item) => item.status === ASSIGNMENT_STATUS.ACCEPTED)
+                .filter(isActiveAssigned)
                 .sort((a, b) => new Date(a.respondedAt || a.createdAt) - new Date(b.respondedAt || b.createdAt));
             return res.json({
-                incoming: hydrated.filter((item) => item.status === ASSIGNMENT_STATUS.PENDING),
+                incoming: hydrated.filter(isActiveIncoming),
                 assigned,
-                history: hydrated.filter((item) => ![ASSIGNMENT_STATUS.PENDING, ASSIGNMENT_STATUS.ACCEPTED].includes(item.status))
+                history: hydrated.filter((item) => !isActiveIncoming(item) && !isActiveAssigned(item))
             });
         },
 
@@ -290,12 +312,20 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             if (!offer) return fail(res, 404, "ASSIGNMENT_NOT_FOUND", "Active inspection assignment not found.");
 
             const booking = await ServiceRequest.findOne({
-                _id: offer.serviceRequestId,
-                assignedInspectorId: req.user._id,
-                status: BOOKING_STATUS.INSPECTOR_ASSIGNED
+                _id: offer.serviceRequestId
             }).select("+inspectionOtpHash +inspectionOtpAttempts");
 
-            if (!booking || !booking.inspectionOtpHash) {
+            if (!booking || String(booking.assignedInspectorId) !== String(req.user._id)) {
+                return fail(res, 409, "REPORT_NOT_ALLOWED", "This booking is no longer assigned to you.");
+            }
+            if (booking.status === BOOKING_STATUS.CANCELLED) {
+                await AssignmentRequest.updateOne(
+                    { _id: offer._id, status: ASSIGNMENT_STATUS.ACCEPTED },
+                    { $set: { status: ASSIGNMENT_STATUS.CANCELLED, respondedAt: new Date() } }
+                );
+                return fail(res, 409, "BOOKING_CANCELLED", "This booking was cancelled by the customer and no longer requires an inspection report.");
+            }
+            if (booking.status !== BOOKING_STATUS.INSPECTOR_ASSIGNED || !booking.inspectionOtpHash) {
                 return fail(res, 409, "REPORT_NOT_ALLOWED", "This booking is not awaiting an inspection report.");
             }
             if ((booking.inspectionOtpAttempts ?? 0) <= 0) {
@@ -311,15 +341,84 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                 return fail(res, 400, "INVALID_OTP", "Customer verification OTP does not match. Ask the customer for their 6-digit code.");
             }
 
-            const parts = input.requiresParts ? input.requiredParts : [];
+            const rawParts = input.requiresParts ? input.requiredParts : [];
+            const planModified = Boolean(input.planModified);
+            const rawCustomServices = planModified ? (input.addedCustomServices || []) : [];
+
+            const referencedCatalogIds = [
+                ...rawParts.map((p) => p.catalogItemId),
+                ...rawCustomServices.map((s) => s.catalogItemId)
+            ].filter(Boolean);
+            const referencedCatalogDocs = referencedCatalogIds.length
+                ? await CatalogItem.find({ _id: condition("$in", referencedCatalogIds), isActive: true }).lean()
+                : [];
+            const catalogMap = new Map(referencedCatalogDocs.map((c) => [String(c._id), c]));
+
+            const parts = rawParts.map((p) => {
+                const catalog = p.catalogItemId ? catalogMap.get(String(p.catalogItemId)) : null;
+                return catalog ? {
+                    catalogItemId: catalog._id,
+                    name: catalog.name,
+                    quantity: p.quantity,
+                    estimatedUnitCost: Number(catalog.unitPrice ?? 0),
+                    isManualNewItem: false,
+                    notes: p.notes
+                } : {
+                    catalogItemId: null,
+                    name: p.name,
+                    quantity: p.quantity,
+                    estimatedUnitCost: Number(p.estimatedUnitCost ?? 0),
+                    isManualNewItem: true,
+                    notes: p.notes
+                };
+            });
+
+            const customServices = rawCustomServices.map((s) => {
+                const catalog = s.catalogItemId ? catalogMap.get(String(s.catalogItemId)) : null;
+                return catalog ? {
+                    catalogItemId: catalog._id,
+                    name: catalog.name,
+                    estimatedCost: Number(catalog.unitPrice ?? 0),
+                    isManualNewItem: false,
+                    notes: s.notes
+                } : {
+                    catalogItemId: null,
+                    name: s.name,
+                    estimatedCost: Number(s.estimatedCost ?? 0),
+                    isManualNewItem: true,
+                    notes: s.notes
+                };
+            });
+
             const partsTotal = parts.reduce((sum, p) => sum + (p.quantity * p.estimatedUnitCost), 0);
-            const estimatedTotalCost = Number((input.estimatedLaborCost + partsTotal).toFixed(2));
+            const customServicesTotal = customServices.reduce((sum, s) => sum + Number(s.estimatedCost || 0), 0);
+            const originalPackagePrice = Number(booking.packageSnapshot.basePrice || 0);
+            const modifiedPackagePrice = planModified
+                ? (input.modifiedPackagePrice !== null && input.modifiedPackagePrice !== undefined
+                    ? Number(input.modifiedPackagePrice)
+                    : originalPackagePrice)
+                : null;
+            const originalChecklist = booking.packageSnapshot.includedChecklist || [];
+            const retainedChecklistItems = planModified
+                ? (input.retainedChecklistItems || [])
+                : originalChecklist;
+            const removedChecklistItems = planModified
+                ? (input.removedChecklistItems?.length
+                    ? input.removedChecklistItems
+                    : originalChecklist.filter((item) => !retainedChecklistItems.includes(item)))
+                : [];
+            const estimatedTotalCost = Number((input.estimatedLaborCost + partsTotal + customServicesTotal).toFixed(2));
             const now = new Date();
 
             await mongoose.connection.transaction(async (session) => {
                 booking.inspectionReport = {
                     findings: input.findings,
                     recommendedServices: input.recommendedServices,
+                    planModified,
+                    modifiedPackagePrice,
+                    retainedChecklistItems,
+                    removedChecklistItems,
+                    addedCustomServices: customServices,
                     requiresParts: Boolean(input.requiresParts && parts.length > 0),
                     requiredParts: parts,
                     estimatedLaborCost: input.estimatedLaborCost,
@@ -352,6 +451,42 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                     { session }
                 );
             });
+
+            const manualItemCandidates = [
+                ...parts.filter((p) => p.isManualNewItem).map((p) => ({
+                    name: p.name,
+                    itemType: "part",
+                    suggestedPrice: Number(p.estimatedUnitCost ?? 0),
+                    notes: p.notes || ""
+                })),
+                ...customServices.filter((s) => s.isManualNewItem).map((s) => ({
+                    name: s.name,
+                    itemType: "service",
+                    suggestedPrice: Number(s.estimatedCost ?? 0),
+                    notes: s.notes || ""
+                }))
+            ];
+            for (const candidate of manualItemCandidates) {
+                const nameRegex = new RegExp(`^${candidate.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+                const [existsInCatalog, existsInPending] = await Promise.all([
+                    CatalogItem.exists({ itemType: candidate.itemType, name: nameRegex }),
+                    CatalogItemRequest.exists({ bookingId: booking._id, itemType: candidate.itemType, name: nameRegex })
+                ]);
+                if (!existsInCatalog && !existsInPending && candidate.name.length >= 2) {
+                    await CatalogItemRequest.create({
+                        name: candidate.name,
+                        itemType: candidate.itemType,
+                        suggestedPrice: candidate.suggestedPrice,
+                        currency: booking.packageSnapshot?.currency || "INR",
+                        unit: candidate.itemType === "part" ? "unit" : "service",
+                        notes: candidate.notes,
+                        bookingId: booking._id,
+                        bookingReference: booking.bookingReference,
+                        requestedByUserId: req.user._id,
+                        requestedByName: req.user.name
+                    });
+                }
+            }
 
             await audit("inspection_report_submitted", req.user._id, {
                 actorId: req.user._id,
@@ -390,12 +525,20 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             if (!offer) return fail(res, 404, "ASSIGNMENT_NOT_FOUND", "Active service assignment not found.");
 
             const booking = await ServiceRequest.findOne({
-                _id: offer.serviceRequestId,
-                assignedTechnicianId: req.user._id,
-                status: BOOKING_STATUS.TECHNICIAN_ASSIGNED
+                _id: offer.serviceRequestId
             }).select("+serviceOtpHash +serviceOtpAttempts");
 
-            if (!booking || !booking.serviceOtpHash) {
+            if (!booking || String(booking.assignedTechnicianId) !== String(req.user._id)) {
+                return fail(res, 409, "COMPLETION_NOT_ALLOWED", "This service job is no longer assigned to you.");
+            }
+            if (booking.status === BOOKING_STATUS.CANCELLED) {
+                await AssignmentRequest.updateOne(
+                    { _id: offer._id, status: ASSIGNMENT_STATUS.ACCEPTED },
+                    { $set: { status: ASSIGNMENT_STATUS.CANCELLED, respondedAt: new Date() } }
+                );
+                return fail(res, 409, "BOOKING_CANCELLED", "This booking was cancelled by the customer.");
+            }
+            if (booking.status !== BOOKING_STATUS.TECHNICIAN_ASSIGNED || !booking.serviceOtpHash) {
                 return fail(res, 409, "COMPLETION_NOT_ALLOWED", "This service job is not ready for OTP completion.");
             }
             if ((booking.serviceOtpAttempts ?? 0) <= 0) {
@@ -441,7 +584,19 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             };
 
             const now = new Date();
-            const packageAmount = Number(booking.packageSnapshot.basePrice || 0);
+            const planModified = Boolean(booking.inspectionReport?.planModified);
+            const originalPackageAmount = Number(booking.packageSnapshot.basePrice || 0);
+            const packageAmount = (planModified && booking.inspectionReport?.modifiedPackagePrice !== null && booking.inspectionReport?.modifiedPackagePrice !== undefined)
+                ? Number(booking.inspectionReport.modifiedPackagePrice)
+                : originalPackageAmount;
+            const customServicesLineItems = planModified
+                ? (booking.inspectionReport?.addedCustomServices || []).map((svc) => ({
+                    name: svc.name,
+                    notes: svc.notes || "",
+                    amount: Number(Number(svc.estimatedCost || 0).toFixed(2))
+                }))
+                : [];
+            const customServicesAmount = Number(customServicesLineItems.reduce((sum, s) => sum + s.amount, 0).toFixed(2));
             const laborAmount = Number(booking.inspectionReport?.estimatedLaborCost || 0);
             const partsLineItems = (booking.inspectionReport?.requiredParts || []).map((part) => ({
                 name: part.name,
@@ -450,7 +605,7 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                 total: Number((part.quantity * part.estimatedUnitCost).toFixed(2))
             }));
             const partsAmount = Number(partsLineItems.reduce((sum, p) => sum + p.total, 0).toFixed(2));
-            const totalAmount = Number((packageAmount + laborAmount + partsAmount).toFixed(2));
+            const totalAmount = Number((packageAmount + customServicesAmount + laborAmount + partsAmount).toFixed(2));
 
             let invoice;
             await mongoose.connection.transaction(async (session) => {
@@ -507,10 +662,16 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                     packageLineItem: {
                         code: booking.packageSnapshot.code,
                         name: booking.packageSnapshot.name,
-                        amount: packageAmount
+                        amount: packageAmount,
+                        originalAmount: originalPackageAmount,
+                        planModified,
+                        retainedServices: booking.inspectionReport?.retainedChecklistItems || [],
+                        removedServices: booking.inspectionReport?.removedChecklistItems || []
                     },
+                    customServicesLineItems,
                     partsLineItems,
                     packageAmount,
+                    customServicesAmount,
                     laborAmount,
                     partsAmount,
                     totalAmount,

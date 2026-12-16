@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     CalendarDays, Check, CheckCircle2, ClipboardList, Download, FileText, KeyRound, MapPin, Phone, RefreshCw, ShieldCheck, UserCheck, Wrench, X
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
@@ -25,6 +25,49 @@ const STATUS_DISPLAY = {
     completed: ["success", "Service completed"],
     cancelled: ["neutral", "Cancelled"]
 };
+
+const BOOKING_FILTERS = [
+    { label: "All" },
+    { label: "In process", statuses: ["awaiting_customer_approval", "inspection_completed"] },
+    { label: "Under inspection", statuses: ["inspector_offered", "inspector_assigned", "no_inspector_available"] },
+    { label: "With technician", statuses: ["technician_offered", "technician_assigned", "no_technician_available"] },
+    { label: "Completed", statuses: ["completed"] },
+    { label: "Closed", statuses: ["cancelled", "quotation_rejected"] }
+];
+
+function QuoteBreakdown({ quote }) {
+    const money = (amount) => formatCurrency(amount, quote.currency);
+    return (
+        <div className="rounded-xl border border-border bg-muted/40 p-4 sm:p-5">
+            <h4 className="mb-3 text-base font-semibold">Quotation breakdown</h4>
+            <dl className="grid gap-2 text-sm">
+                <div className="flex justify-between gap-3">
+                    <dt>{quote.originalPackageAmount === quote.packageAmount ? "Selected package" : "Revised package"}</dt>
+                    <dd className="text-right font-semibold tabular-nums">
+                        {money(quote.packageAmount)}
+                        {quote.originalPackageAmount !== quote.packageAmount && (
+                            <span className="block text-xs font-normal text-muted-foreground">Originally {money(quote.originalPackageAmount)}</span>
+                        )}
+                    </dd>
+                </div>
+                {[
+                    ["Additional services", quote.customServicesAmount],
+                    ["Parts", quote.partsAmount],
+                    ["Labor", quote.laborAmount]
+                ].map(([label, amount]) => (
+                    <div key={label} className="flex justify-between gap-3">
+                        <dt>{label}</dt>
+                        <dd className="shrink-0 tabular-nums">{money(amount)}</dd>
+                    </div>
+                ))}
+                <div className="mt-1 flex justify-between gap-3 border-t border-border pt-3 text-base font-bold">
+                    <dt>Estimated total</dt>
+                    <dd className="shrink-0 text-primary tabular-nums">{money(quote.totalAmount)}</dd>
+                </div>
+            </dl>
+        </div>
+    );
+}
 
 function BookingProgressFlow({ booking }) {
     const s = booking.status;
@@ -197,6 +240,7 @@ function StaffAssignedCard({ title, icon: Icon, staff, bookingLocation, otp, otp
 
 export function CustomerBookingsPage() {
     const [bookings, setBookings] = useState([]);
+    const [filter, setFilter] = useState("All");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [approvingId, setApprovingId] = useState(null);
@@ -204,6 +248,7 @@ export function CustomerBookingsPage() {
     const [cancelModal, setCancelModal] = useState({ open: false, booking: null, busy: false });
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
     const [packageDetails, setPackageDetails] = useState(null);
+    const pollNotBefore = useRef(0);
 
     const load = useCallback(async (silent = false) => {
         if (!silent) setLoading(true);
@@ -212,6 +257,7 @@ export function CustomerBookingsPage() {
             const res = await api.get("/customer/bookings");
             setBookings(res.items || []);
         } catch (err) {
+            if (err.status === 429) pollNotBefore.current = Date.now() + (err.retryAfterSeconds ?? 60) * 1000;
             if (!silent) setError(err.message);
         } finally {
             if (!silent) setLoading(false);
@@ -226,8 +272,22 @@ export function CustomerBookingsPage() {
         const offering = bookings.some((b) => ["inspector_offered", "technician_offered"].includes(b.status));
         const activeTracking = bookings.some((b) => ["inspector_assigned", "technician_assigned"].includes(b.status));
         if (!offering && !activeTracking) return;
-        const timer = window.setInterval(() => void load(true), offering ? 8000 : 25000);
-        return () => window.clearInterval(timer);
+        let pending = false;
+        const refresh = async () => {
+            if (pending || document.hidden || Date.now() < pollNotBefore.current) return;
+            pending = true;
+            try {
+                await load(true);
+            } finally {
+                pending = false;
+            }
+        };
+        const timer = window.setInterval(refresh, offering ? 8000 : 25000);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+        };
     }, [bookings, load]);
 
     const retryAssignment = async (id) => {
@@ -245,6 +305,7 @@ export function CustomerBookingsPage() {
         try {
             const res = await api.post(`/customer/bookings/${id}/approve-quotation`, {});
             toast.success(res.message);
+            window.dispatchEvent(new Event("carsarthi:counts-dirty"));
             await load(true);
         } catch (err) {
             toast.error(err.message);
@@ -274,6 +335,7 @@ export function CustomerBookingsPage() {
             const res = await api.post(`/customer/bookings/${cancelModal.booking.id}/cancel`, { reason });
             toast.success(res.message);
             setCancelModal({ open: false, booking: null, busy: false });
+            window.dispatchEvent(new Event("carsarthi:counts-dirty"));
             await load(true);
         } catch (err) {
             toast.error(err.message);
@@ -282,6 +344,9 @@ export function CustomerBookingsPage() {
     };
 
     if (loading) return <Loading label="Loading your bookings…" />;
+
+    const selectedStatuses = BOOKING_FILTERS.find(({ label }) => label === filter)?.statuses;
+    const visibleBookings = selectedStatuses ? bookings.filter(({ status }) => selectedStatuses.includes(status)) : bookings;
 
     return (
         <div className="grid gap-6">
@@ -297,13 +362,29 @@ export function CustomerBookingsPage() {
 
             <ErrorBanner message={error} onRetry={() => void load(false)} />
 
-            {bookings.length === 0 ? (
+            {bookings.length > 0 && (
+                <div role="group" aria-label="Filter bookings by stage" className="flex flex-wrap gap-2">
+                    {BOOKING_FILTERS.map(({ label, statuses }) => (
+                        <Button key={label} type="button" aria-pressed={filter === label}
+                            variant={filter === label ? "primary" : "outline"} onClick={() => setFilter(label)}>
+                            {label} <span className="tabular-nums">{statuses
+                                ? bookings.filter(({ status }) => statuses.includes(status)).length
+                                : bookings.length}</span>
+                        </Button>
+                    ))}
+                </div>
+            )}
+
+            {visibleBookings.length === 0 && filter !== "All" ? (
+                <EmptyState icon={ClipboardList} title="No bookings in this stage"
+                    action={<Button type="button" variant="outline" onClick={() => setFilter("All")}>View all bookings</Button>} />
+            ) : bookings.length === 0 ? (
                 <EmptyState icon={ClipboardList} title="No bookings yet"
                     description="Book your first doorstep vehicle inspection and service."
                     action={<Button asChild><Link to="/customer/book-service">Book a service</Link></Button>} />
             ) : (
                 <div className="grid gap-5">
-                    {bookings.map((b) => {
+                    {visibleBookings.map((b) => {
                         const [badgeVariant, statusLabel] = STATUS_DISPLAY[b.status] || ["neutral", b.status];
                         const inspector = b.assignedInspector;
                         const technician = b.assignedTechnician;
@@ -317,7 +398,8 @@ export function CustomerBookingsPage() {
                                         <p className="text-sm text-muted-foreground">
                                             {b.vehicleSnapshot.makeName} {b.vehicleSnapshot.modelName}
                                             {b.vehicleSnapshot.registrationNumber ? ` (${b.vehicleSnapshot.registrationNumber})` : ""} ·{" "}
-                                            {formatCurrency(b.packageSnapshot.basePrice, b.packageSnapshot.currency)}
+                                            {b.quote ? "Quoted package " : "Package "}
+                                            {formatCurrency(b.quote?.packageAmount ?? b.packageSnapshot.basePrice, b.packageSnapshot.currency)}
                                         </p>
                                         <button type="button" className="text-link mt-2 text-sm" onClick={() => setPackageDetails(b.packageSnapshot)}>
                                             View package details
@@ -380,10 +462,8 @@ export function CustomerBookingsPage() {
                                                 <span>Inspection Report</span>
                                                 {inspector && <span className="text-xs font-normal text-muted-foreground">by {inspector.name} ({inspector.employeeId})</span>}
                                             </div>
-                                            <Badge variant="info">
-                                                Est. Total: {formatCurrency(report.estimatedTotalCost, b.packageSnapshot.currency)}
-                                            </Badge>
                                         </div>
+                                        {b.quote && <QuoteBreakdown quote={b.quote} />}
                                         <p className="text-sm text-muted-foreground">
                                             <strong className="text-foreground">Findings:</strong> {report.findings}
                                         </p>
@@ -391,6 +471,30 @@ export function CustomerBookingsPage() {
                                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                                 <span className="font-semibold">Recommended:</span>
                                                 {report.recommendedServices.map((svc) => <Badge key={svc} variant="neutral">{svc}</Badge>)}
+                                            </div>
+                                        )}
+                                        {report.planModified && (
+                                            <div className="grid gap-2 rounded-lg border border-[#bed6fa] bg-[#f4f8ff] p-3 text-xs">
+                                                <h4 className="font-semibold text-primary">Changes to your service plan</h4>
+                                                {report.retainedChecklistItems?.length > 0 && (
+                                                    <div><strong className="text-foreground">Included package items:</strong> {report.retainedChecklistItems.join(", ")}</div>
+                                                )}
+                                                {report.removedChecklistItems?.length > 0 && (
+                                                    <div className="text-muted-foreground"><strong className="text-foreground">Removed from package:</strong> {report.removedChecklistItems.join(", ")}</div>
+                                                )}
+                                                {report.addedCustomServices?.length > 0 && (
+                                                    <div className="grid gap-1">
+                                                        <strong className="text-foreground">Added Custom Services:</strong>
+                                                        <ul className="divide-y divide-border rounded border border-border bg-white">
+                                                            {report.addedCustomServices.map((svc, idx) => (
+                                                                <li key={idx} className="flex justify-between gap-2 px-3 py-1.5">
+                                                                    <span>{svc.name}{svc.notes ? ` (${svc.notes})` : ""}</span>
+                                                                    <span className="font-medium">{formatCurrency(svc.estimatedCost, b.packageSnapshot.currency)}</span>
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                         {report.requiresParts && report.requiredParts?.length > 0 && (
@@ -423,7 +527,7 @@ export function CustomerBookingsPage() {
                                             </div>
                                         )}
                                         <p className="text-xs text-muted-foreground">
-                                            Labor estimate: {formatCurrency(report.estimatedLaborCost, b.packageSnapshot.currency)} · Submitted {formatDate(report.submittedAt, true)}
+                                            Report submitted {formatDate(report.submittedAt, true)}
                                         </p>
 
                                         {b.status === "awaiting_customer_approval" && (
@@ -431,7 +535,7 @@ export function CustomerBookingsPage() {
                                                 <div className="text-xs">
                                                     <div className="font-semibold text-foreground">Customer approval required before technician dispatch</div>
                                                     <p className="text-muted-foreground">
-                                                        Review the inspection findings, parts estimate, and labor cost above, then approve to assign a technician.
+                                                        Review the quotation total and the work listed above before approving a technician visit.
                                                     </p>
                                                 </div>
                                                 <div className="flex flex-wrap gap-2">
@@ -501,7 +605,10 @@ export function CustomerBookingsPage() {
                                                         </Badge>
                                                     </div>
                                                     <div className="mt-0.5 text-muted-foreground">
-                                                        Package {formatCurrency(b.invoice.packageAmount, b.invoice.currency)} + Labor {formatCurrency(b.invoice.laborAmount, b.invoice.currency)} + Parts {formatCurrency(b.invoice.partsAmount, b.invoice.currency)}
+                                                        Package {formatCurrency(b.invoice.packageAmount, b.invoice.currency)}
+                                                        {" + Additional services "}{formatCurrency(b.invoice.customServicesAmount, b.invoice.currency)}
+                                                        {" + Labor "}{formatCurrency(b.invoice.laborAmount, b.invoice.currency)}
+                                                        {" + Parts "}{formatCurrency(b.invoice.partsAmount, b.invoice.currency)}
                                                     </div>
                                                 </div>
                                                 <Button type="button" variant="outline" className="min-h-9 px-3 text-xs"

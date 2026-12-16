@@ -1,12 +1,13 @@
+import { randomInt } from "node:crypto";
 import User from "../models/User.js";
-import { AuthMfaChallenge, AuthSession } from "../models/auth.js";
+import { AuthMfaChallenge, AuthSession, PasswordChangeOtp } from "../models/auth.js";
 import { ACCOUNT_STATUS } from "../accountStatus.js";
-import { MFA_CHALLENGE_LIFETIME, MINUTE } from "../config/auth.js";
+import { MFA_CHALLENGE_LIFETIME, MINUTE, OTP_COOLDOWN, OTP_LIFETIME } from "../config/auth.js";
 import { ROLES } from "../middleware/role.js";
 import { endSession, startSession } from "../middleware/auth.js";
 import { revokeOlderSessions, verifyMfaFactor } from "../services/accountSecurity.js";
 import { hashPassword, verifyPassword } from "../utills/password.js";
-import { audit, condition, digest, fail, isToken, publicUser, randomToken, withinLimit } from "../utills/auth.js";
+import { audit, condition, digest, equal, fail, isToken, publicUser, randomToken, sign, withinLimit } from "../utills/auth.js";
 
 const INVALID_LOGIN = "The email or password is incorrect, or the account is unavailable.";
 const INVALID_MFA = "The verification code is invalid or expired. Sign in again if needed.";
@@ -246,5 +247,111 @@ export const authHandlers = ({ config, send, dummyHash }) => ({
         res.clearCookie(config.sessionCookie, config.cookieOptions);
         res.clearCookie(config.csrfCookie, config.cookieOptions);
         return res.json({ message: "Email address updated. Sign in with your new email address." });
+    },
+
+    requestPasswordChangeOtp: async (req, res) => {
+        const userId = String(req.user._id);
+        const now = Date.now();
+        const existing = await PasswordChangeOtp.findById(userId).lean();
+        if (existing && (now - new Date(existing.sentAt).getTime()) < OTP_COOLDOWN) {
+            const waitSec = Math.max(1, Math.ceil((OTP_COOLDOWN - (now - new Date(existing.sentAt).getTime())) / 1000));
+            return res.status(429).json({
+                success: false,
+                code: "OTP_COOLDOWN",
+                message: `Please wait ${waitSec}s before requesting another verification code.`,
+                resendAfterSeconds: waitSec
+            });
+        }
+        if (!await withinLimit(config.secret, "pwd-otp-req", userId, 6, 60 * MINUTE)) {
+            return fail(res, 429, "RATE_LIMITED", "Too many OTP requests. Please try again later.");
+        }
+
+        const otp = String(randomInt(1_000_000)).padStart(6, "0");
+        const otpHash = sign(config.secret, "pwd-change-otp", userId, otp);
+        await PasswordChangeOtp.findOneAndUpdate(
+            { _id: userId },
+            {
+                _id: userId,
+                userId: req.user._id,
+                otpHash,
+                attempts: 5,
+                sentAt: new Date(now),
+                expiresAt: new Date(now + OTP_LIFETIME)
+            },
+            { upsert: true }
+        );
+
+        if (config.development) {
+            console.info(`[DEV OTP] password-change (${req.user.email}): ${otp}`);
+        }
+        await send("verificationOtp", req.user.email, {
+            name: req.user.name,
+            otp,
+            expiresInMinutes: OTP_LIFETIME / MINUTE
+        });
+        await audit("password_change_otp_requested", req.user._id);
+
+        return res.json({
+            message: `A 6-digit verification code was sent to ${req.user.email}.`,
+            resendAfterSeconds: OTP_COOLDOWN / 1000
+        });
+    },
+
+    confirmPasswordChangeOtp: async (req, res) => {
+        const userId = String(req.user._id);
+        const { otp, password } = req.input;
+        if (!await withinLimit(config.secret, "pwd-otp-confirm", userId, 12, 15 * MINUTE)) {
+            return fail(res, 429, "RATE_LIMITED", "Too many verification attempts. Try again later.");
+        }
+
+        const challenge = await PasswordChangeOtp.findOne({
+            _id: userId,
+            expiresAt: condition("$gt", new Date())
+        }).lean();
+
+        if (!challenge || challenge.attempts <= 0) {
+            return fail(res, 400, "INVALID_OTP", "Verification code is missing or expired. Request a new code.");
+        }
+
+        const expectedHash = sign(config.secret, "pwd-change-otp", userId, otp);
+        if (!equal(expectedHash, challenge.otpHash)) {
+            await PasswordChangeOtp.updateOne(
+                { _id: userId, attempts: condition("$gt", 0) },
+                { $inc: { attempts: -1 } }
+            );
+            return fail(res, 400, "INVALID_OTP", "Verification code does not match. Check the 6-digit code from your email.");
+        }
+
+        const consumed = await PasswordChangeOtp.findOneAndDelete({ _id: userId, otpHash: challenge.otpHash });
+        if (!consumed) {
+            return fail(res, 400, "INVALID_OTP", "Verification code was already used. Request a new code.");
+        }
+
+        const passwordHash = await hashPassword(password);
+        const updated = await User.findByIdAndUpdate(
+            req.user._id,
+            { $set: { passwordHash, passwordChangedAt: new Date() }, $inc: { authVersion: 1 } },
+            { returnDocument: "after" }
+        ).select("+authVersion");
+
+        if (!updated) {
+            return fail(res, 404, "NOT_FOUND", "Account not found.");
+        }
+
+        if (req.sessionId) {
+            await AuthSession.updateOne(
+                { _id: req.sessionId },
+                { $set: { authVersion: updated.authVersion } }
+            );
+            await AuthSession.deleteMany({
+                userId: updated._id,
+                _id: condition("$ne", req.sessionId)
+            });
+        }
+
+        await audit("password_changed", updated._id, { summary: "Password updated via email OTP verification" });
+        void send("passwordChangeConfirmation", updated.email, { name: updated.name });
+
+        return res.json({ message: "Password updated successfully." });
     }
 });

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { api } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 import { AuthHeading, FormError, FormField, PasswordField, SubmitButton, useAuthForm } from "./forms";
@@ -55,7 +55,7 @@ export function LoginPage() {
 
     return (
         <>
-            <AuthHeading title="Sign in">Access your CarCare account.</AuthHeading>
+            <AuthHeading title="Sign in">Access your CarSarthi account.</AuthHeading>
             <form className="grid gap-4" noValidate onSubmit={submit(login)}>
                 <FormField form={form} name="email" label="Email address" type="email" autoComplete="username" />
                 <PasswordField form={form} autoComplete="current-password" />
@@ -63,7 +63,7 @@ export function LoginPage() {
                 <FormError error={error} />
                 <SubmitButton form={form} label="Sign in" loading="Signing in…" />
             </form>
-            <p className="mt-5 text-sm text-muted-foreground">New to CarCare? <Link className="text-link" to="/register">Create an account</Link></p>
+            <p className="mt-5 text-sm text-muted-foreground">New to CarSarthi? <Link className="text-link" to="/register">Create an account</Link></p>
         </>
     );
 }
@@ -110,7 +110,7 @@ export function ResetPasswordPage() {
 
     return (
         <>
-            <AuthHeading title="Reset password">Choose a new password of at least 15 characters.</AuthHeading>
+            <AuthHeading title="Reset password">Choose a new password of at least 5 characters.</AuthHeading>
             {valid ? (
                 <form className="grid gap-4" noValidate onSubmit={submit(reset)}>
                     <PasswordField form={form} label="New password" autoComplete="new-password" />

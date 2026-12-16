@@ -303,6 +303,14 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.equal(custAfterReport.inspectionOtp, null);
     assert.equal(custAfterReport.inspectionReport.estimatedTotalCost, 2700);
     assert.equal(custAfterReport.inspectionReport.requiredParts[0].name, "Front Brake Pad Set");
+    const updates = await customer.get("/customer/bookings/updates");
+    assert.equal(updates.status, 200);
+    assert.deepEqual(updates.body.items, [{
+        id: custAfterReport.id,
+        bookingReference: custAfterReport.bookingReference,
+        status: "awaiting_customer_approval",
+        hasReport: true
+    }]);
 
     const techBeforeApproval = await techBrowser.get("/technician/assignments");
     assert.equal(techBeforeApproval.body.incoming.length, 0);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const email = z.string().trim().max(254).pipe(z.email()).transform((value) => value.toLowerCase());
-export const strongPassword = z.string().min(15).max(128);
+export const strongPassword = z.string().min(5).max(128);
 const passwordFields = { password: strongPassword, confirmPassword: z.string().max(128) };
 const passwordsMatch = (value) => value.password === value.confirmPassword;
 
@@ -19,6 +19,10 @@ export const login = z.strictObject({ email, password: z.string().min(1).max(128
 export const mfaVerify = z.strictObject({ code: z.string().trim().min(6).max(32) });
 export const reset = z.strictObject({
     token: z.string().regex(/^[a-zA-Z\d_-]{43}$/),
+    ...passwordFields
+}).refine(passwordsMatch, { path: ["confirmPassword"] });
+export const changePasswordOtpConfirm = z.strictObject({
+    otp: z.string().trim().regex(/^\d{6}$/),
     ...passwordFields
 }).refine(passwordsMatch, { path: ["confirmPassword"] });
 export const tokenOnly = z.strictObject({

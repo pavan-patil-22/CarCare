@@ -1,9 +1,21 @@
 import helmet from "helmet";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
-import { MINUTE } from "../config/auth.js";
+const positiveInteger = (value, fallback, name, max = Number.MAX_SAFE_INTEGER) => {
+    if (value == null || value === "") return fallback;
+    const number = Number(value);
+    if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(number) || number < 1 || number > max) {
+        throw new Error(`Invalid ${name}: expected a positive integer up to ${max}`);
+    }
+    return number;
+};
 
-const securityMiddleware = (app, clientOrigin = process.env.CLIENT_URL, isTestEnv = process.env.NODE_ENV === "test") => {
+const securityMiddleware = (app, clientOrigin, env = process.env) => {
+    const isTestEnv = env.NODE_ENV === "test";
+    const maxRequests = positiveInteger(env.API_RATE_LIMIT_MAX, isTestEnv ? 2000 : 1200, "API_RATE_LIMIT_MAX");
+    const windowSeconds = positiveInteger(
+        env.API_RATE_LIMIT_WINDOW_SECONDS, isTestEnv ? 900 : 300, "API_RATE_LIMIT_WINDOW_SECONDS", 2_147_483
+    );
 
     // Hide Express technology information
     app.disable("x-powered-by");
@@ -15,6 +27,7 @@ const securityMiddleware = (app, clientOrigin = process.env.CLIENT_URL, isTestEn
     app.use(cors({
         origin: clientOrigin,
         credentials: true,
+        exposedHeaders: ["Retry-After"],
 
         methods: [
             "GET",
@@ -34,9 +47,8 @@ const securityMiddleware = (app, clientOrigin = process.env.CLIENT_URL, isTestEn
     // API request limit
     const apiLimiter = rateLimit({
 
-        windowMs: 15 * MINUTE,
-
-        limit: isTestEnv ? 2000 : 300,
+        windowMs: windowSeconds * 1000,
+        limit: maxRequests,
 
         standardHeaders: "draft-8",
 
@@ -44,6 +56,7 @@ const securityMiddleware = (app, clientOrigin = process.env.CLIENT_URL, isTestEn
 
         message: {
             success: false,
+            code: "RATE_LIMITED",
             message: "Too many requests. Try again later."
         }
     });

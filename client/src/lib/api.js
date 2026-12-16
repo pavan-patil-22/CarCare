@@ -44,10 +44,11 @@ const normalize = async (error) => {
         : body;
     const message = status >= 400 && status < 500 && typeof data?.message === "string"
         ? data.message
-        : "Could not reach CarCare. Please try again.";
+        : "Could not reach CarSarthi. Please try again.";
     return Object.assign(new Error(message), {
         status,
-        code: typeof data?.code === "string" ? data.code : "REQUEST_FAILED"
+        code: typeof data?.code === "string" ? data.code : "REQUEST_FAILED",
+        retryAfterSeconds: status === 429 ? Number(error.response.headers["retry-after"]) || undefined : undefined
     });
 };
 

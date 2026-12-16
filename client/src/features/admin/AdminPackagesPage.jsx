@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FolderTree, Package, Plus, Power, Search, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import {
     Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea
 } from "@/components/ui/primitives";
@@ -19,6 +19,7 @@ const EMPTY_PACKAGE = {
     estimatedDurationMinutes: 90,
     requiresInspection: true,
     includedChecklist: "",
+    includedItems: [],
     recommendedIntervalKm: "",
     recommendedIntervalMonths: "",
     warrantyDays: 30,
@@ -30,6 +31,8 @@ export function AdminPackagesPage() {
     const [tab, setTab] = useState("packages");
     const [categories, setCategories] = useState([]);
     const [packages, setPackages] = useState([]);
+    const [catalogItems, setCatalogItems] = useState([]);
+    const [itemFilter, setItemFilter] = useState("");
     const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
     const [filters, setFilters] = useState({ q: "", categoryId: "", vehicleCategory: "", isActive: "", page: 1 });
     const [loading, setLoading] = useState(true);
@@ -44,12 +47,14 @@ export function AdminPackagesPage() {
         setError("");
         try {
             const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ""));
-            const [catRes, pkgRes] = await Promise.all([
+            const [catRes, pkgRes, partsRes] = await Promise.all([
                 api.get("/admin/categories"),
-                api.get("/admin/packages", { params })
+                api.get("/admin/packages", { params }),
+                api.get("/admin/parts")
             ]);
             setCategories(catRes.items);
             setPackages(pkgRes.items);
+            setCatalogItems(partsRes.items || []);
             setPagination(pkgRes.pagination);
         } catch (err) {
             setError(err.message);
@@ -75,15 +80,16 @@ export function AdminPackagesPage() {
         setCatModal((p) => ({ ...p, saving: true }));
         try {
             const payload = { ...catModal.data, displayOrder: Number(catModal.data.displayOrder) || 0 };
-            if (catModal.id) {
+            const isEdit = Boolean(catModal.id);
+            if (isEdit) {
                 await api.put(`/admin/categories/${catModal.id}`, payload);
-                toast.success("Service category updated.");
             } else {
                 await api.post("/admin/categories", payload);
-                toast.success("Service category created.");
             }
             setCatModal({ open: false, id: null, data: EMPTY_CATEGORY, saving: false });
             await loadAll();
+            window.dispatchEvent(new Event("carsarthi:counts-dirty"));
+            toast.success(isEdit ? "Service category updated." : "Service category created.");
         } catch (err) {
             toast.error(err.message);
             setCatModal((p) => ({ ...p, saving: false }));
@@ -126,6 +132,13 @@ export function AdminPackagesPage() {
             estimatedDurationMinutes: pkg.estimatedDurationMinutes,
             requiresInspection: pkg.requiresInspection,
             includedChecklist: (pkg.includedChecklist || []).join("\n"),
+            includedItems: (pkg.includedItems || []).map((item) => ({
+                catalogItemId: item.catalogItemId,
+                name: item.name,
+                itemType: item.itemType,
+                unitPrice: Number(item.unitPrice ?? 0),
+                quantity: Number(item.quantity ?? 1)
+            })),
             recommendedIntervalKm: pkg.recommendedIntervalKm ?? "",
             recommendedIntervalMonths: pkg.recommendedIntervalMonths ?? "",
             warrantyDays: pkg.warrantyDays ?? 0,
@@ -139,6 +152,51 @@ export function AdminPackagesPage() {
             const list = p.data.vehicleCategories;
             const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
             return { ...p, data: { ...p.data, vehicleCategories: next } };
+        });
+    };
+
+    const computeItemsTotal = (list = []) =>
+        Number(list.reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 1), 0).toFixed(2));
+
+    const toggleCatalogItem = (catalogItem) => {
+        setPkgModal((p) => {
+            const existing = p.data.includedItems || [];
+            const exists = existing.some((i) => i.catalogItemId === catalogItem.id);
+            const nextItems = exists
+                ? existing.filter((i) => i.catalogItemId !== catalogItem.id)
+                : [...existing, {
+                    catalogItemId: catalogItem.id,
+                    name: catalogItem.name,
+                    itemType: catalogItem.itemType,
+                    unitPrice: Number(catalogItem.unitPrice ?? 0),
+                    quantity: 1
+                }];
+            const nextTotal = computeItemsTotal(nextItems);
+            return {
+                ...p,
+                data: {
+                    ...p.data,
+                    includedItems: nextItems,
+                    basePrice: nextItems.length > 0 ? nextTotal : EMPTY_PACKAGE.basePrice
+                }
+            };
+        });
+    };
+
+    const setCatalogItemQty = (catalogItemId, qtyValue) => {
+        const qty = Math.max(1, Math.min(100, Number.parseInt(qtyValue, 10) || 1));
+        setPkgModal((p) => {
+            const nextItems = (p.data.includedItems || []).map((item) =>
+                item.catalogItemId === catalogItemId ? { ...item, quantity: qty } : item
+            );
+            return {
+                ...p,
+                data: {
+                    ...p.data,
+                    includedItems: nextItems,
+                    basePrice: computeItemsTotal(nextItems)
+                }
+            };
         });
     };
 
@@ -157,6 +215,10 @@ export function AdminPackagesPage() {
             estimatedDurationMinutes: Number(d.estimatedDurationMinutes),
             requiresInspection: Boolean(d.requiresInspection),
             includedChecklist: parseCommaList(d.includedChecklist),
+            includedItems: (d.includedItems || []).map((i) => ({
+                catalogItemId: i.catalogItemId,
+                quantity: Number(i.quantity) || 1
+            })),
             recommendedIntervalKm: d.recommendedIntervalKm === "" ? null : Number(d.recommendedIntervalKm),
             recommendedIntervalMonths: d.recommendedIntervalMonths === "" ? null : Number(d.recommendedIntervalMonths),
             warrantyDays: Number(d.warrantyDays) || 0,
@@ -313,7 +375,10 @@ export function AdminPackagesPage() {
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                                        <span className="text-xs text-muted-foreground">{pkg.includedChecklist.length} checklist item(s)</span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {pkg.includedChecklist.length} checklist item(s)
+                                            {pkg.includedItems?.length > 0 ? ` · ${pkg.includedItems.length} catalog item(s) (${formatCurrency(pkg.calculatedItemsTotal, pkg.currency)} value)` : ""}
+                                        </span>
                                         <div className="flex flex-wrap gap-1.5">
                                             <Button type="button" variant="outline" className="min-h-9 px-3 text-xs" onClick={() => openEditPackage(pkg)}>Edit</Button>
                                             <Button type="button" variant="outline" className="min-h-9 px-3 text-xs" onClick={() => void togglePackageStatus(pkg)}>
@@ -396,6 +461,81 @@ export function AdminPackagesPage() {
                         <label htmlFor="pkg-desc">Detailed description</label>
                         <Textarea id="pkg-desc" required minLength={10} maxLength={2000} value={pd.description}
                             onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, description: e.target.value } }))} />
+                    </div>
+
+                    <div className="grid gap-2.5 rounded-lg border border-border bg-muted/30 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span className="text-sm font-semibold">Select Parts &amp; Services from Catalog (optional)</span>
+                                <p className="text-xs text-muted-foreground">
+                                    Select items added in Parts &amp; Prices to calculate total package value automatically.
+                                </p>
+                            </div>
+                            <Input
+                                className="h-9 max-w-[14rem] text-xs"
+                                placeholder="Filter catalog items…"
+                                value={itemFilter}
+                                onChange={(e) => setItemFilter(e.target.value)}
+                            />
+                        </div>
+                        {catalogItems.filter((c) => c.isActive || pd.includedItems?.some((i) => i.catalogItemId === c.id)).length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No parts or services added yet in Parts &amp; Prices.</p>
+                        ) : (
+                            <div className="grid max-h-48 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                                {catalogItems
+                                    .filter((c) => (c.isActive || pd.includedItems?.some((i) => i.catalogItemId === c.id)))
+                                    .filter((c) => !itemFilter.trim() || c.name.toLowerCase().includes(itemFilter.trim().toLowerCase()))
+                                    .map((catItem) => {
+                                        const selected = pd.includedItems?.find((i) => i.catalogItemId === catItem.id);
+                                        return (
+                                            <div key={catItem.id} className={`flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-xs ${selected ? "border-primary bg-white" : "border-border bg-card"}`}>
+                                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="accent-primary"
+                                                        checked={Boolean(selected)}
+                                                        onChange={() => toggleCatalogItem(catItem)}
+                                                    />
+                                                    <span className="truncate font-medium">{catItem.name}</span>
+                                                    <span className="shrink-0 text-muted-foreground">
+                                                        ({catItem.itemType}) {formatCurrency(catItem.unitPrice, catItem.currency)}
+                                                    </span>
+                                                </label>
+                                                {selected && (
+                                                    <Input
+                                                        type="number"
+                                                        min={1}
+                                                        max={100}
+                                                        aria-label={`Quantity for ${catItem.name}`}
+                                                        className="h-7 w-14 px-1.5 text-center text-xs"
+                                                        value={selected.quantity}
+                                                        onChange={(e) => setCatalogItemQty(catItem.id, e.target.value)}
+                                                    />
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                            </div>
+                        )}
+                        {pd.includedItems?.length > 0 && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#eef4fd] px-3 py-2 text-xs">
+                                <span>
+                                    Calculated Items Total: <strong>{formatCurrency(computeItemsTotal(pd.includedItems), pd.currency)}</strong>
+                                    {" "}— You can adjust Base Price below higher or lower without changing individual item prices.
+                                </span>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="min-h-7 px-2.5 text-xs bg-white"
+                                    onClick={() => setPkgModal((p) => ({
+                                        ...p,
+                                        data: { ...p.data, basePrice: computeItemsTotal(p.data.includedItems) }
+                                    }))}
+                                >
+                                    Reset to Items Total
+                                </Button>
+                            </div>
+                        )}
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-4">

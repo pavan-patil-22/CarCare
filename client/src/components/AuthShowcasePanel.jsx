@@ -2,7 +2,7 @@ import { CarFront, CheckCircle2, FileCheck2, MapPin, ShieldCheck } from "lucide-
 
 function LoginCarSvg() {
     return (
-        <svg viewBox="0 0 360 245" className="w-full max-w-[440px]" role="img" aria-label="CarCare doorstep service illustration">
+        <svg viewBox="0 0 360 245" className="w-full max-w-[440px]" role="img" aria-label="CarSarthi doorstep service illustration">
             <defs>
                 <linearGradient id="cc-car-body" x1="0" y1="0" x2="1" y2="0">
                     <stop offset="0%" stopColor="#2157ad" />
@@ -140,7 +140,7 @@ function SecurityShieldSvg() {
 
 const SHOWCASE_CONTENT = {
     login: {
-        eyebrow: "Doorstep Service Portal",
+        eyebrow: "Your car Our care · Service Portal",
         title: "Welcome back to your vehicle care hub.",
         description: "Sign in to manage bookings, view your 6-digit inspection OTP, approve estimates, and download itemized PDF bills.",
         highlights: [
@@ -163,8 +163,8 @@ const SHOWCASE_CONTENT = {
     },
     security: {
         eyebrow: "Protected Account Access",
-        title: "Verified identity for every CarCare visit.",
-        description: "CarCare verifies email invitations, one-time codes, and password resets before granting access to bookings and bills.",
+        title: "Verified identity for every CarSarthi visit.",
+        description: "CarSarthi verifies email invitations, one-time codes, and password resets before granting access to bookings and bills.",
         highlights: [
             [ShieldCheck, "Single-use verification links and codes"],
             [CheckCircle2, "Instant access restoration to your dashboard"]

@@ -4,7 +4,7 @@ import { browserEmail, password, test } from "./fixtures.js";
 test("guest can send an enquiry and admin can reply and update service coverage", async ({ page, carcare }) => {
     test.setTimeout(90_000);
     await page.goto(carcare.origin + "/contact");
-    const contactMap = page.getByTitle(/CarCare location map/i);
+    const contactMap = page.getByTitle(/CarSarthi location map/i);
     await expect(contactMap).toBeVisible();
     await expect(contactMap).toHaveAttribute("src", /Military%20Rd/);
     await page.getByLabel("Name", { exact: true }).fill("Enquiry Guest");
@@ -13,7 +13,7 @@ test("guest can send an enquiry and admin can reply and update service coverage"
     await page.getByLabel("Subject").fill("Sunday inspection");
     await page.getByLabel("Your message").fill("Can you inspect my car on Sunday?");
     await page.getByRole("button", { name: "Send enquiry" }).click();
-    await expect(page.getByRole("status")).toHaveText("Your enquiry has been sent to CarCare.");
+    await expect(page.getByRole("status")).toHaveText("Your enquiry has been sent to CarSarthi.");
 
     await page.goto(carcare.origin + "/login");
     await page.getByLabel("Email address").fill(browserEmail("admin"));

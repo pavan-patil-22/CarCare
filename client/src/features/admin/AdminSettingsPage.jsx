@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { KeyRound, Laptop, Mail, MapPin, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { api } from "@/lib/api";
@@ -320,13 +320,13 @@ export function AdminSettingsPage() {
                         </div>
                         <div className="field">
                             <label htmlFor="pwd-new">New password</label>
-                            <Input id="pwd-new" type="password" required minLength={15} maxLength={128} value={pwdForm.newPassword}
+                            <Input id="pwd-new" type="password" required minLength={5} maxLength={128} value={pwdForm.newPassword}
                                 onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} />
-                            <span className="text-xs text-muted-foreground">Use 15 to 128 characters.</span>
+                            <span className="text-xs text-muted-foreground">Use 5 to 128 characters.</span>
                         </div>
                         <div className="field">
                             <label htmlFor="pwd-confirm">Confirm new password</label>
-                            <Input id="pwd-confirm" type="password" required minLength={15} maxLength={128} value={pwdForm.confirmPassword}
+                            <Input id="pwd-confirm" type="password" required minLength={5} maxLength={128} value={pwdForm.confirmPassword}
                                 onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })} />
                         </div>
                         {profile.mfaEnabled && (

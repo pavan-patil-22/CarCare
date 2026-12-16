@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/primitives";
 
 const pages = {
-    suspended: ["Account suspended", "This account is currently suspended. Contact CarCare if you need help accessing it.", "/contact", "Contact Us"],
+    suspended: ["Account suspended", "This account is currently suspended. Contact CarSarthi if you need help accessing it.", "/contact", "Contact Us"],
     expired: ["Session expired", "Your session ended. Sign in again to continue.", "/login", "Back to login"],
     unauthorized: ["403 · Access denied", "Your account does not have permission to open this page.", "/", "Back to home"],
     missing: ["404 · Page not found", "This page may have moved or the address may be incorrect.", "/", "Back to home"]
@@ -29,7 +29,7 @@ export function SystemPage({ page }) {
 
 export function ErrorPage({ retry }) {
     return (
-        <StatusPanel title="Something went wrong" description="CarCare could not load this page. Try again in a moment.">
+        <StatusPanel title="Something went wrong" description="CarSarthi could not load this page. Try again in a moment.">
             {retry ? <Button onClick={retry}>Try again</Button> : <Button asChild><Link to="/">Back to home</Link></Button>}
         </StatusPanel>
     );

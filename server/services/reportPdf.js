@@ -1,224 +1,280 @@
+import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
+import { getBookingQuote } from "./bookingQuote.js";
 
-const money = (amount, currency = "INR") => {
-    const val = Number(amount || 0).toFixed(2);
-    return currency === "USD" ? `$${val}` : `INR ${val}`;
+const LOGO_PATH = fileURLToPath(new URL("../assets/carsarthi-logo.png", import.meta.url));
+const MARGIN = 40;
+const COLORS = {
+    navy: "#142640", blue: "#2157ad", ink: "#172337", muted: "#4b5c72",
+    border: "#d8e0ea", panel: "#f4f6f9", light: "#ffffff", headerText: "#c9d9f0"
+};
+const DATE = new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata"
+});
+const AMOUNT = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const STATUS_LABELS = {
+    inspector_offered: "Finding an inspector",
+    inspector_assigned: "Inspector assigned",
+    no_inspector_available: "No inspector available",
+    awaiting_customer_approval: "Awaiting quote approval",
+    quotation_rejected: "Quote declined",
+    inspection_completed: "Inspection complete",
+    technician_offered: "Finding a technician",
+    technician_assigned: "Technician assigned",
+    no_technician_available: "No technician available",
+    completed: "Completed",
+    cancelled: "Cancelled"
 };
 
-const fmtDateTime = (val) => {
-    if (!val) return "—";
-    try {
-        return new Date(val).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
-    } catch {
-        return String(val);
-    }
-};
+const money = (amount, currency = "INR") => `${currency} ${AMOUNT.format(amount ?? 0)}`;
+const dateTime = (value) => value && Number.isFinite(new Date(value).getTime()) ? DATE.format(new Date(value)) : "";
+const vehicleName = (vehicle) => [vehicle?.makeName, vehicle?.modelName].filter(Boolean).join(" ");
+const withDetail = (value, detail) => [value, detail].filter(Boolean).join(" · ");
+const cell = (value, detail) => [String(value || ""), ...(detail ? [String(detail)] : [])];
+const person = (name, id, fallback = "Unassigned") => cell(name || (id ? "Name unavailable" : fallback), id);
 
-/**
- * Generates a consolidated multi-page A4 PDF operational & billing report
- * containing period KPIs, all bills, customer details, inspector checks/reports,
- * and technician visits.
- */
-export const buildAdminReportPdfBuffer = ({ range, summary, bills, cases }) =>
+function getCaseServices(item, invoice, quote) {
+    const packageLine = invoice?.packageLineItem;
+    const quotedServices = item.inspectionReport?.addedCustomServices ?? [];
+    const extraServices = invoice ? invoice.customServicesLineItems ?? []
+        : item.inspectionReport?.planModified ? quotedServices : [];
+
+    return [
+        {
+            name: packageLine?.name || item.package?.name || "Service package",
+            id: packageLine?.code || item.package?.code || item.packageId,
+            price: invoice?.packageAmount ?? quote?.packageAmount ?? item.package?.basePrice
+        },
+        ...extraServices.map((service, index) => {
+            const quoted = quotedServices[index];
+            return {
+                name: service.name,
+                id: service.catalogItemId || (quoted?.name === service.name ? quoted?.catalogItemId : null),
+                price: service.amount ?? service.estimatedCost
+            };
+        })
+    ];
+}
+
+export const buildAdminReportPdfBuffer = ({ range, summary, bills, cases, billingCases = [] }) =>
     new Promise((resolve, reject) => {
-        const doc = new PDFDocument({ size: "A4", margin: 40 });
+        const doc = new PDFDocument({
+            size: "A4",
+            layout: "landscape",
+            margin: MARGIN,
+            info: { Title: "CarSarthi Service & Billing Report", Author: "CarSarthi" }
+        });
         const chunks = [];
         doc.on("data", (chunk) => chunks.push(chunk));
         doc.on("end", () => resolve(Buffer.concat(chunks)));
         doc.on("error", reject);
 
-        const pageWidth = doc.page.width;
-        const contentWidth = pageWidth - 80;
-        const currency = summary?.currency || "INR";
+        const width = doc.page.width - MARGIN * 2;
+        const bottom = doc.page.height - 58;
+        const generated = dateTime(new Date());
+        const useFont = (size, bold) => doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(size);
+        const measure = (value, columnWidth, size = 10, bold = false) =>
+            useFont(size, bold).heightOfString(value, { width: columnWidth, lineGap: 2 });
+        const write = (value, x, y, columnWidth, { size = 10, bold = false, color = COLORS.ink, ...options } = {}) =>
+            useFont(size, bold).fillColor(color).text(value, x, y, { width: columnWidth, lineGap: 2, ...options });
+        const panel = (x, y, w, h, fill = COLORS.light) =>
+            doc.roundedRect(x, y, w, h, 8).fillAndStroke(fill, COLORS.border);
 
-        const drawHeader = () => {
-            doc.rect(0, 0, pageWidth, 84).fill("#142640");
-            doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(19).text("CarCare", 40, 22);
-            doc.font("Helvetica").fontSize(9.5).fillColor("#c9d9f0")
-                .text("Operational Activity, Staff Visits & Billing Report", 40, 47);
-            doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(13)
-                .text(range?.label || "Report", 280, 24, { align: "right", width: contentWidth - 240 });
-            doc.font("Helvetica").fontSize(8.5).fillColor("#c9d9f0")
-                .text(`Generated: ${fmtDateTime(new Date())}`, 280, 44, { align: "right", width: contentWidth - 240 });
-            if (range?.q) {
-                doc.text(`Search filter: "${range.q}"`, 280, 58, { align: "right", width: contentWidth - 240 });
-            }
+        let pageNumber = 1;
+        let y;
+        const drawPage = () => {
+            const pageWidth = doc.page.width;
+            doc.rect(0, 0, pageWidth, 90).fill(COLORS.navy);
+            doc.rect(0, 90, pageWidth, 4).fill(COLORS.blue);
+            doc.roundedRect(MARGIN, 22, 48, 48, 8).fill(COLORS.light);
+            doc.image(LOGO_PATH, MARGIN + 3, 25, { fit: [42, 42], align: "center", valign: "center" });
+            write("CarSarthi", 100, 23, width - 60, { size: 13, bold: true, color: COLORS.headerText });
+            write("Service & Billing Report", 100, 43, width - 60, { size: 23, bold: true, color: COLORS.light });
+
+            const footerY = doc.page.height - 40;
+            doc.moveTo(MARGIN, footerY).lineTo(pageWidth - MARGIN, footerY).strokeColor(COLORS.border).stroke();
+            const pageLabel = `Page ${pageNumber}`;
+            useFont(8, false).fillColor(COLORS.muted)
+                .text(`CarSarthi  ·  ${range?.label || "Service report"}`, MARGIN, footerY + 10, { lineBreak: false });
+            doc.text(pageLabel, pageWidth - MARGIN - doc.widthOfString(pageLabel), footerY + 10, { lineBreak: false });
+            y = 111;
+        };
+        const nextPage = () => {
+            doc.addPage();
+            pageNumber += 1;
+            drawPage();
+        };
+        const section = (name, count, continued = false) => {
+            write(continued ? `${name} (continued)` : `${name} (${count})`, MARGIN, y, width, {
+                size: 15, bold: true, color: COLORS.navy
+            });
+            y += 26;
         };
 
-        const ensureSpace = (needed = 90) => {
-            if (y + needed > doc.page.height - 52) {
-                doc.addPage();
-                y = 44;
-            }
-        };
-
-        drawHeader();
-        let y = 100;
-
-        // Executive Summary Grid
-        doc.roundedRect(40, y, contentWidth, 64, 6).fillAndStroke("#f4f6f9", "#d8e0ea");
-        const kpis = [
-            ["Total Cases", String(summary?.totalCases ?? 0)],
-            ["Inspector Checks", String(summary?.inspectionsDone ?? 0)],
-            ["Technician Visits", String(summary?.technicianVisits ?? 0)],
-            ["Bills Issued", String(summary?.billsCount ?? 0)],
-            ["Total Billed", money(summary?.totalRevenue ?? 0, currency)]
-        ];
-        const colW = contentWidth / kpis.length;
-        kpis.forEach(([label, val], idx) => {
-            const x = 48 + idx * colW;
-            doc.fillColor("#4b5c72").font("Helvetica").fontSize(8).text(label, x, y + 12, { width: colW - 10 });
-            doc.fillColor("#142640").font("Helvetica-Bold").fontSize(12).text(val, x, y + 26, { width: colW - 10 });
-        });
-        doc.fillColor("#4b5c72").font("Helvetica").fontSize(8).text(
-            `Revenue Breakdown — Package: ${money(summary?.packageRevenue, currency)} · Labor: ${money(summary?.laborRevenue, currency)} · Parts: ${money(summary?.partsRevenue, currency)}`,
-            48,
-            y + 47,
-            { width: contentWidth - 16 }
-        );
-        y += 80;
-
-        // Section 1: All Bills
-        doc.fillColor("#142640").font("Helvetica-Bold").fontSize(12).text(`1. All Generated Bills (${bills.length})`, 40, y);
-        y += 18;
-
-        if (bills.length === 0) {
-            doc.fillColor("#4b5c72").font("Helvetica").fontSize(9.5).text("No bills issued in this selected period.", 40, y);
-            y += 22;
-        } else {
-            const drawBillsHeader = () => {
-                doc.rect(40, y, contentWidth, 22).fill("#eef2f7");
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8);
-                doc.text("Invoice / Ref", 46, y + 7, { width: 82 });
-                doc.text("Customer", 130, y + 7, { width: 96 });
-                doc.text("Vehicle", 228, y + 7, { width: 88 });
-                doc.text("Inspector", 318, y + 7, { width: 78 });
-                doc.text("Technician", 398, y + 7, { width: 78 });
-                doc.text("Total", 478, y + 7, { width: 72, align: "right" });
-                y += 24;
-            };
-            drawBillsHeader();
-
-            for (const inv of bills) {
-                if (y + 34 > doc.page.height - 48) {
-                    doc.addPage();
-                    y = 44;
-                    drawBillsHeader();
-                }
-                const c = inv.customerSnapshot || {};
-                const v = inv.vehicleSnapshot || {};
-                const insp = inv.inspectorSnapshot || {};
-                const tech = inv.technicianSnapshot || {};
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8)
-                    .text(inv.invoiceNumber, 46, y, { width: 82 });
-                doc.font("Helvetica").fontSize(7.5).fillColor("#4b5c72")
-                    .text(inv.bookingReference, 46, y + 10, { width: 82 });
-
-                doc.fillColor("#172337").fontSize(8).text(c.name || "—", 130, y, { width: 96 });
-                doc.fillColor("#4b5c72").fontSize(7.2).text(c.phone || c.email || "", 130, y + 10, { width: 96 });
-
-                doc.fillColor("#172337").fontSize(8).text(`${v.makeName || ""} ${v.modelName || ""}`.trim() || "—", 228, y, { width: 88 });
-                doc.fillColor("#4b5c72").fontSize(7.2).text(v.registrationNumber || v.vehicleCategory || "", 228, y + 10, { width: 88 });
-
-                doc.fillColor("#172337").fontSize(8).text(insp.name || "—", 318, y, { width: 78 });
-                doc.fillColor("#4b5c72").fontSize(7.2).text(insp.employeeId || "", 318, y + 10, { width: 78 });
-
-                doc.fillColor("#172337").fontSize(8).text(tech.name || "—", 398, y, { width: 78 });
-                doc.fillColor("#4b5c72").fontSize(7.2).text(tech.employeeId || "", 398, y + 10, { width: 78 });
-
-                doc.fillColor("#142640").font("Helvetica-Bold").fontSize(8.5)
-                    .text(money(inv.totalAmount, inv.currency), 478, y, { width: 72, align: "right" });
-                doc.font("Helvetica").fontSize(7).fillColor("#4b5c72")
-                    .text(fmtDateTime(inv.issuedAt), 478, y + 10, { width: 72, align: "right" });
-
-                y += 26;
-                doc.moveTo(40, y - 3).lineTo(pageWidth - 40, y - 3).strokeColor("#e5eaf1").lineWidth(0.6).stroke();
-            }
-            y += 10;
+        drawPage();
+        write(range?.label || "Reporting period", MARGIN, y, width - 165, { size: 14, bold: true });
+        write(`Generated ${generated} IST`, MARGIN + width - 165, y + 3, 165, { size: 8, align: "right", color: COLORS.muted });
+        y += 26;
+        if (range?.q) {
+            const search = `Applied search · ${range.q.replace(/\s+/g, " ").slice(0, 160)}${range.q.length > 160 ? "…" : ""}`;
+            write(search, MARGIN, y, width, { size: 9, color: COLORS.muted });
+            y += measure(search, width, 9) + 10;
         }
 
-        // Section 2: Inspector Checks, Technician Visits & Full Case Data
-        ensureSpace(60);
-        doc.fillColor("#142640").font("Helvetica-Bold").fontSize(12)
-            .text(`2. Inspector Checks, Technician Visits & Participant Details (${cases.length})`, 40, y);
-        y += 18;
+        const invoiceTotals = new Map();
+        for (const invoice of bills) {
+            const currency = invoice.currency || "INR";
+            invoiceTotals.set(currency, (invoiceTotals.get(currency) ?? 0) + Number(invoice.totalAmount ?? 0));
+        }
 
-        if (cases.length === 0) {
-            doc.fillColor("#4b5c72").font("Helvetica").fontSize(9.5).text("No booking activity found in this selected period.", 40, y);
-        } else {
-            for (const item of cases) {
-                const findings = item.inspectionReport?.findings || "No inspection report submitted yet.";
-                const partsText = item.inspectionReport?.requiresParts && item.inspectionReport?.requiredParts?.length
-                    ? item.inspectionReport.requiredParts.map((p) => `${p.name} x${p.quantity} (${money(p.estimatedUnitCost, item.package?.currency)})`).join(", ")
-                    : "None";
-                const estimatedBlockHeight = 132 + (findings.length > 90 ? 18 : 0) + (partsText.length > 80 ? 14 : 0);
-                ensureSpace(estimatedBlockHeight);
+        const figures = [
+            ["Service cases", [String(summary?.totalCases ?? cases.length)]],
+            ["Completed cases", [String(summary?.completedServices ?? 0)]],
+            ["Invoices issued", [String(bills.length)]],
+            ["Total billed", invoiceTotals.size
+                ? [...invoiceTotals].sort(([a], [b]) => a.localeCompare(b)).map(([currency, total]) => money(total, currency))
+                : [money(0, summary?.currency)]]
+        ];
+        const tileWidth = (width - 30) / figures.length;
+        for (const [index, [label, amounts]] of figures.entries()) {
+            const x = MARGIN + index * (tileWidth + 10);
+            panel(x, y, tileWidth, 61, COLORS.panel);
+            write(label, x + 12, y + 8, tileWidth - 24, { size: 9, color: COLORS.muted });
+            for (const [line, amount] of amounts.entries()) {
+                write(amount, x + 12, y + 23 + line * 16, tileWidth - 24, {
+                    size: amounts.length > 1 ? 12 : 15, bold: true, color: COLORS.navy
+                });
+            }
+        }
+        y += 78;
 
-                const boxTop = y;
-                doc.roundedRect(40, boxTop, contentWidth, estimatedBlockHeight - 10, 6).fillAndStroke("#ffffff", "#d8e0ea");
-                doc.rect(40, boxTop, contentWidth, 22).fill("#f4f6f9");
+        const caseIds = new Set(cases.map(({ id }) => id));
+        const linkedBookings = new Map(billingCases.map((booking) => [String(booking._id), booking]));
+        const reportCases = [...cases];
+        for (const invoice of bills) {
+            if (caseIds.has(invoice.serviceRequestId)) continue;
+            const booking = linkedBookings.get(invoice.serviceRequestId);
+            reportCases.push({
+                bookingReference: invoice.bookingReference,
+                package: booking?.packageSnapshot,
+                packageId: booking?.packageId,
+                inspectionReport: booking?.inspectionReport,
+                status: booking?.status,
+                scheduledDate: booking?.scheduledDate,
+                invoice
+            });
+        }
 
-                doc.fillColor("#142640").font("Helvetica-Bold").fontSize(9)
-                    .text(`${item.bookingReference} — ${item.package?.name || "Service"} (${String(item.status || "").replaceAll("_", " ").toUpperCase()})`, 48, boxTop + 7, { width: 340 });
-                doc.font("Helvetica").fontSize(8).fillColor("#4b5c72")
-                    .text(`Slot: ${item.scheduledDate} ${item.timeSlot}`, 390, boxTop + 7, { width: 155, align: "right" });
+        const columns = [
+            ["Case / status", 0.106],
+            ["Customer / ID", 0.133],
+            ["Vehicle", 0.125],
+            ["Inspector / ID", 0.112],
+            ["Technician / ID", 0.112],
+            ["Service / ID", 0.17],
+            ["Price", 0.08, "right"],
+            ["Invoice no.", 0.082],
+            ["Total", 0.08, "right"]
+        ].map(([label, portion, align]) => ({ label, width: width * portion, align }));
+        let left = MARGIN;
+        for (const column of columns) {
+            column.x = left;
+            left += column.width;
+        }
+        const horizontalRule = (at) =>
+            doc.moveTo(MARGIN, at).lineTo(MARGIN + width, at).strokeColor(COLORS.border).lineWidth(0.5).stroke();
+        const drawTableHeader = (continued = false) => {
+            section("Service & invoice details", reportCases.length, continued);
+            doc.rect(MARGIN, y, width, 23).fill(COLORS.navy);
+            for (const { label, x, width: columnWidth, align } of columns) {
+                write(label, x + 6, y + 6, columnWidth - 12, { size: 8, bold: true, color: COLORS.light, align });
+            }
+            y += 23;
+        };
+        const layoutCells = (cells) => cells.map((lines, index) => {
+            const columnWidth = columns[index].width - 12;
+            return lines.map((text, line) => {
+                const bold = line === 0;
+                let size = bold ? 8.5 : 7.5;
+                if (/^[a-f\d]{24}$/i.test(text) || /^CC-(BK|INV)-\d+$/i.test(text) || /^(INR|USD) /.test(text)) {
+                    const textWidth = useFont(size, bold).widthOfString(text);
+                    if (textWidth > columnWidth) size *= (columnWidth - 0.5) / textWidth;
+                }
+                return { text, bold, size, height: measure(text, columnWidth, size, bold) };
+            });
+        });
+        const rowHeight = (layout) => Math.max(...layout.map((lines) =>
+            lines.reduce((height, entry) => height + entry.height, 0)
+        )) + 14;
 
-                let cy = boxTop + 28;
-                const cust = item.customer || {};
-                const v = item.vehicle || {};
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8).text("Customer & Vehicle:", 48, cy);
-                doc.font("Helvetica").fontSize(8).fillColor("#334155").text(
-                    `${cust.name || "—"} | ${cust.email || "—"} | ${cust.phone || "—"} | ${v.makeName || ""} ${v.modelName || ""} (${v.registrationNumber || "No plate"}, ${v.fuelType || ""})`,
-                    138,
-                    cy,
-                    { width: contentWidth - 106 }
-                );
-                cy += 14;
+        drawTableHeader();
+        if (!reportCases.length) {
+            write("No cases or invoices match this report.", MARGIN, y + 12, width, { color: COLORS.muted });
+        }
+        for (const [index, item] of reportCases.entries()) {
+            const invoice = item.invoice;
+            const quote = invoice ? null : getBookingQuote(item.package, item.inspectionReport);
+            const currency = (invoice ?? quote)?.currency || item.package?.currency || "INR";
+            const total = (invoice ?? quote)?.totalAmount ?? item.package?.basePrice;
+            const vehicle = invoice?.vehicleSnapshot ?? item.vehicle;
+            const bookingReference = item.bookingReference || item.id || "";
+            const inspector = invoice?.inspectorSnapshot;
+            const technician = invoice?.technicianSnapshot;
+            const services = getCaseServices(item, invoice, quote);
 
-                const insp = item.assignedInspector;
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8).text("Inspector Check:", 48, cy);
-                doc.font("Helvetica").fontSize(8).fillColor("#334155").text(
-                    insp
-                        ? `${insp.name} (${insp.employeeId}) | ${insp.email} | ${insp.phone || "—"} | Checked: ${fmtDateTime(item.inspectionCompletedAt)} | Quote: ${item.quotationDecision?.decision || "pending"}`
-                        : "Not assigned yet",
-                    138,
-                    cy,
-                    { width: contentWidth - 106 }
-                );
-                cy += 14;
+            for (const [serviceIndex, service] of services.entries()) {
+                const first = serviceIndex === 0;
+                const cells = [
+                    first ? cell(bookingReference, STATUS_LABELS[item.status] || (invoice ? "Invoiced" : "")) : [],
+                    first ? person(invoice?.customerSnapshot?.name || item.customer?.name,
+                        invoice?.customerId || item.customerId || item.customer?.id, "Unavailable") : [],
+                    first ? cell(vehicleName(vehicle) || "Unavailable",
+                        withDetail(vehicle?.registrationNumber, withDetail(vehicle?.year, vehicle?.fuelType))) : [],
+                    first ? person(inspector?.name || item.assignedInspector?.name,
+                        inspector?.employeeId || item.assignedInspector?.employeeId || invoice?.inspectorId || item.inspectorId) : [],
+                    first ? person(technician?.name || item.assignedTechnician?.name,
+                        technician?.employeeId || item.assignedTechnician?.employeeId || invoice?.technicianId || item.technicianId) : [],
+                    cell(service.name, service.id || (first ? "ID unavailable" : "No catalog ID")),
+                    service.price == null ? [] : cell(money(service.price, currency)),
+                    first ? cell(invoice?.invoiceNumber || "Not issued") : [],
+                    first && total != null ? cell(money(total, currency), invoice ? "Invoiced" : quote ? "Estimated" : "Package only") : []
+                ];
+                let layout = layoutCells(cells);
+                let height = rowHeight(layout);
+                if (y + height > bottom) {
+                    nextPage();
+                    drawTableHeader(true);
+                    if (!first) {
+                        cells[0] = cell(bookingReference, "Continued");
+                        layout = layoutCells(cells);
+                        height = rowHeight(layout);
+                    }
+                }
 
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8).text("Findings & Parts:", 48, cy);
-                doc.font("Helvetica").fontSize(7.8).fillColor("#475569").text(
-                    `${findings} | Parts: ${partsText}`,
-                    138,
-                    cy,
-                    { width: contentWidth - 106 }
-                );
-                cy += findings.length > 90 || partsText.length > 80 ? 28 : 16;
+                if (index % 2) doc.rect(MARGIN, y, width, height).fill(COLORS.panel);
+                if (first) horizontalRule(y);
+                else doc.moveTo(columns[5].x, y).lineTo(columns[7].x, y).strokeColor(COLORS.border).stroke();
 
-                const tech = item.assignedTechnician;
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8).text("Technician Visit:", 48, cy);
-                doc.font("Helvetica").fontSize(8).fillColor("#334155").text(
-                    tech
-                        ? `${tech.name} (${tech.employeeId}) | ${tech.email} | ${tech.phone || "—"} | Completed: ${fmtDateTime(item.completedAt)}${item.serviceNotes ? ` | Notes: ${item.serviceNotes}` : ""}`
-                        : "Not assigned / not completed",
-                    138,
-                    cy,
-                    { width: contentWidth - 106 }
-                );
-                cy += 16;
+                for (const [columnIndex, lines] of layout.entries()) {
+                    const { x, width: columnWidth, align } = columns[columnIndex];
+                    let top = y + 7;
+                    for (const line of lines) {
+                        write(line.text, x + 6, top, columnWidth - 12,
+                            { size: line.size, bold: line.bold, align, color: line.bold ? COLORS.ink : COLORS.muted });
+                        top += line.height;
+                    }
+                }
+                y += height;
+            }
+        }
 
-                doc.fillColor("#172337").font("Helvetica-Bold").fontSize(8).text("Bill Status:", 48, cy);
-                doc.font("Helvetica-Bold").fontSize(8).fillColor(item.invoice ? "#176439" : "#64748b").text(
-                    item.invoice
-                        ? `${item.invoice.invoiceNumber} — Total ${money(item.invoice.totalAmount, item.invoice.currency)} (Pkg ${money(item.invoice.packageAmount, item.invoice.currency)} + Labor ${money(item.invoice.laborAmount, item.invoice.currency)} + Parts ${money(item.invoice.partsAmount, item.invoice.currency)})`
-                        : "No bill generated yet",
-                    138,
-                    cy,
-                    { width: contentWidth - 106 }
-                );
-
-                y = boxTop + estimatedBlockHeight;
+        if (reportCases.length) {
+            horizontalRule(y);
+            const note = "Case totals include all applicable charges.";
+            if (y + 24 > bottom) {
+                write(note, MARGIN, bottom + 4, width, { size: 8, color: COLORS.muted });
+            } else {
+                write(note, MARGIN, y + 10, width, { size: 8, color: COLORS.muted });
             }
         }
 

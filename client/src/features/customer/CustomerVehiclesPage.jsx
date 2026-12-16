@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { CarFront, Pencil, Plus, Star, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { ConfirmActionModal, VEHICLE_CATEGORY_OPTIONS } from "@/features/admin/constants";
@@ -21,7 +21,7 @@ const EMPTY_FORM = {
     isPrimary: false
 };
 
-export function CustomerVehiclesPage() {
+export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, canManage = true, disabled = false }) {
     const [vehicles, setVehicles] = useState([]);
     const [makes, setMakes] = useState([]);
     const [models, setModels] = useState([]);
@@ -40,11 +40,14 @@ export function CustomerVehiclesPage() {
                 api.get("/customer/vehicles"),
                 api.get("/public/vehicles")
             ]);
-            setVehicles(vehRes.items || []);
+            const savedVehicles = vehRes.items || [];
+            setVehicles(savedVehicles);
             setMakes(catalogRes.makes || []);
             setModels(catalogRes.models || []);
+            return savedVehicles;
         } catch (err) {
             setError(err.message);
+            return null;
         } finally {
             setLoading(false);
         }
@@ -53,6 +56,12 @@ export function CustomerVehiclesPage() {
     useEffect(() => {
         void loadAll();
     }, [loadAll]);
+
+    const refreshAfterChange = async () => {
+        window.dispatchEvent(new Event("carsarthi:counts-dirty"));
+        const updatedVehicles = await loadAll();
+        if (updatedVehicles) onChanged(updatedVehicles);
+    };
 
     const openAdd = () => {
         const firstMake = makes[0]?.id || "";
@@ -102,9 +111,9 @@ export function CustomerVehiclesPage() {
 
         try {
             const res = await api.post("/customer/vehicles", payload);
-            toast.success(res.message);
+            await refreshAfterChange();
             setAddModal({ open: false, data: EMPTY_FORM, saving: false });
-            await loadAll();
+            toast.success(res.message);
         } catch (err) {
             toast.error(err.message);
             setAddModal((p) => ({ ...p, saving: false }));
@@ -131,9 +140,9 @@ export function CustomerVehiclesPage() {
         setEditModal((p) => ({ ...p, saving: true }));
         try {
             await api.patch(`/customer/vehicles/${editModal.id}`, editModal.data);
-            toast.success("Vehicle updated.");
+            await refreshAfterChange();
             setEditModal({ open: false, id: null, data: {}, saving: false });
-            await loadAll();
+            toast.success("Vehicle updated.");
         } catch (err) {
             toast.error(err.message);
             setEditModal((p) => ({ ...p, saving: false }));
@@ -144,7 +153,7 @@ export function CustomerVehiclesPage() {
         try {
             const res = await api.post(`/customer/vehicles/${v.id}/primary`, {});
             toast.success(res.message);
-            await loadAll();
+            await refreshAfterChange();
         } catch (err) {
             toast.error(err.message);
         }
@@ -155,9 +164,9 @@ export function CustomerVehiclesPage() {
         setDeleteModal((p) => ({ ...p, busy: true }));
         try {
             await api.delete(`/customer/vehicles/${deleteModal.vehicle.id}`);
-            toast.success("Vehicle removed.");
+            await refreshAfterChange();
             setDeleteModal({ open: false, vehicle: null, busy: false });
-            await loadAll();
+            toast.success("Vehicle removed.");
         } catch (err) {
             toast.error(err.message);
             setDeleteModal((p) => ({ ...p, busy: false }));
@@ -168,26 +177,26 @@ export function CustomerVehiclesPage() {
     const modelsForMake = models.filter((m) => m.makeId === d.makeId);
 
     return (
-        <div className="grid gap-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground">
-                    Add your own vehicle and any additional family or company vehicles for faster doorstep booking.
-                </p>
-                <Button type="button" disabled={loading} onClick={openAdd}><Plus size={16} /> Add Vehicle</Button>
+        <div className="grid gap-4 rounded-xl border border-border bg-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="booking-cars-title" className="text-lg font-semibold">My Cars</h2>
+                {canManage && <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs" disabled={loading || disabled} onClick={openAdd}>
+                    <Plus size={15} aria-hidden="true" /> Add Vehicle
+                </Button>}
             </div>
 
-            <ErrorBanner message={error} onRetry={() => void loadAll()} />
+            <ErrorBanner message={error} onRetry={() => void refreshAfterChange()} />
 
             {loading ? <Loading label="Loading your vehicles…" /> : vehicles.length === 0 ? (
                 <EmptyState icon={CarFront} title="No vehicles saved yet"
                     description="Add your primary own vehicle or multiple family cars to get started."
                     action={<Button type="button" onClick={openAdd}><Plus size={16} /> Add your first vehicle</Button>} />
             ) : (
-                <div className="grid gap-4 md:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
                     {vehicles.map((v) => (
-                        <Card key={v.id} className="flex flex-col justify-between gap-4">
-                            <div className="flex items-start gap-4">
-                                <div className="grid h-20 w-28 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-muted/40 p-1.5">
+                        <Card key={v.id} className={`flex min-w-0 flex-col justify-between gap-3 p-3 ${selectedVehicleId === v.id ? "border-primary bg-primary/5" : ""}`}>
+                            <div className="flex items-start gap-2.5">
+                                <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-muted/40 p-1">
                                     {v.modelImageUrl ? (
                                         <img src={v.modelImageUrl} alt={`${v.makeName} ${v.modelName}`} className="h-full w-full object-contain" />
                                     ) : (
@@ -200,14 +209,19 @@ export function CustomerVehiclesPage() {
                                         <Badge variant="neutral" className="capitalize">{v.ownershipType}</Badge>
                                         {v.isCustomRequest && <Badge variant="warning">Pending catalog review</Badge>}
                                     </div>
-                                    <h3 className="text-base font-semibold">{v.makeName} {v.modelName}</h3>
+                                    <h3 className="text-sm font-semibold break-words">{v.makeName} {v.modelName}</h3>
                                     {v.nickname && <p className="text-xs font-medium text-primary">{v.nickname}</p>}
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs break-words text-muted-foreground">
                                         {[v.registrationNumber, v.year, v.fuelType.toUpperCase(), v.vehicleCategory, v.color].filter(Boolean).join(" · ")}
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                            <Button type="button" variant="outline" aria-pressed={selectedVehicleId === v.id}
+                                aria-label={`Use ${v.makeName} ${v.modelName}${v.registrationNumber ? ` (${v.registrationNumber})` : ""} for booking`}
+                                className="min-h-8 text-xs" disabled={disabled} onClick={() => onSelect(v.id)}>
+                                {selectedVehicleId === v.id ? "Selected for booking" : "Use this car"}
+                            </Button>
+                            {canManage && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                                 {!v.isPrimary ? (
                                     <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs" onClick={() => void setAsPrimary(v)}>
                                         <Star size={13} /> Set as Own / Primary
@@ -218,11 +232,12 @@ export function CustomerVehiclesPage() {
                                         <Pencil size={13} /> Edit
                                     </Button>
                                     <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs text-destructive border-[#ebc9ce]"
+                                        aria-label={`Remove ${v.makeName} ${v.modelName}`}
                                         onClick={() => setDeleteModal({ open: true, vehicle: v, busy: false })}>
                                         <Trash2 size={13} />
                                     </Button>
                                 </div>
-                            </div>
+                            </div>}
                         </Card>
                     ))}
                 </div>
@@ -231,7 +246,7 @@ export function CustomerVehiclesPage() {
             {/* Add Vehicle Modal */}
             <Modal open={addModal.open} onOpenChange={(open) => setAddModal((p) => ({ ...p, open }))}
                 title="Add Vehicle"
-                description="Choose from the CarCare catalog or enter a custom car name if yours isn't listed."
+                description="Choose from the CarSarthi catalog or enter a custom car name if yours isn't listed."
                 size="max-w-xl">
                 <form className="grid gap-4" onSubmit={submitAdd}>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3">

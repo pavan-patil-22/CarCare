@@ -34,7 +34,7 @@ export function CustomerInvoicesPage() {
         <div className="grid gap-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm text-muted-foreground">
-                    View and download PDF invoice bills for completed CarCare services.
+                    View and download PDF invoice bills for completed CarSarthi services.
                 </p>
                 <Button type="button" variant="outline" onClick={() => void load()}>
                     <RefreshCw size={15} /> Refresh

@@ -4,6 +4,7 @@ import {
     CarFront,
     ClipboardCheck,
     Download,
+    FileSpreadsheet,
     FileText,
     Printer,
     Receipt,
@@ -64,6 +65,7 @@ export function AdminReportsPage() {
     const [report, setReport] = useState(null);
     const [loading, setLoading] = useState(true);
     const [downloadingPdf, setDownloadingPdf] = useState(false);
+    const [downloadingExcel, setDownloadingExcel] = useState(false);
     const [error, setError] = useState("");
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
 
@@ -129,23 +131,22 @@ export function AdminReportsPage() {
     const cases = report?.cases || [];
     const rangeInfo = report?.range;
 
-    const downloadPdf = async () => {
-        if (downloadingPdf) return;
-        setDownloadingPdf(true);
+    const downloadBlob = async (endpoint, mime, ext, label, setBusy) => {
+        setBusy(true);
         setError("");
         try {
-            const file = await api.get(`/admin/reports/pdf?${queryString}`, {
+            const file = await api.get(`${endpoint}?${queryString}`, {
                 responseType: "blob",
-                headers: { accept: "application/pdf" }
+                headers: { accept: mime }
             });
-            if (!(file instanceof Blob) || !file.size || file.type !== "application/pdf") {
-                throw new Error("CarCare did not receive a valid report PDF. Please try again.");
+            if (!(file instanceof Blob) || !file.size) {
+                throw new Error(`CarSarthi did not receive a valid report ${label}. Please try again.`);
             }
             const tag = (appliedFilter.date || appliedFilter.month || appliedFilter.period || "report").replace(/[^a-zA-Z0-9_-]/g, "-");
             const url = URL.createObjectURL(file);
             const link = document.createElement("a");
             link.href = url;
-            link.download = `CarCare-Report-${tag}.pdf`;
+            link.download = `CarSarthi-Report-${tag}.${ext}`;
             link.hidden = true;
             document.body.appendChild(link);
             try {
@@ -157,8 +158,24 @@ export function AdminReportsPage() {
         } catch (err) {
             setError(err.message);
         } finally {
-            setDownloadingPdf(false);
+            setBusy(false);
         }
+    };
+
+    const downloadPdf = () => {
+        if (downloadingPdf) return;
+        return downloadBlob("/admin/reports/pdf", "application/pdf", "pdf", "PDF", setDownloadingPdf);
+    };
+
+    const downloadExcel = () => {
+        if (downloadingExcel) return;
+        return downloadBlob(
+            "/admin/reports/excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "xlsx",
+            "Excel file",
+            setDownloadingExcel
+        );
     };
 
     return (
@@ -179,6 +196,9 @@ export function AdminReportsPage() {
                         </Button>
                         <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
                             <Printer className="size-4" /> Print Report
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" loading={downloadingExcel} onClick={() => void downloadExcel()}>
+                            <FileSpreadsheet className="size-4" /> Export Excel
                         </Button>
                         <Button type="button" size="sm" loading={downloadingPdf} onClick={() => void downloadPdf()}>
                             <Download className="size-4" /> Download PDF Report

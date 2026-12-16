@@ -114,6 +114,14 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
             if (staffUserIds.length) {
                 orConditions.push({ assignedInspectorId: condition("$in", staffUserIds) });
                 orConditions.push({ assignedTechnicianId: condition("$in", staffUserIds) });
+                const offeredForMatchedStaff = await AssignmentRequest.find({
+                    inspectorId: condition("$in", staffUserIds),
+                    status: "pending"
+                }).select("serviceRequestId").lean();
+                const offeredBookingIds = offeredForMatchedStaff.map((o) => o.serviceRequestId);
+                if (offeredBookingIds.length) {
+                    orConditions.push({ _id: condition("$in", offeredBookingIds) });
+                }
             }
             if (invoiceBookingIds.length) {
                 orConditions.push({ _id: condition("$in", invoiceBookingIds) });
@@ -215,6 +223,7 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
                 staffEmployeeId: offerProfile?.employeeId ?? "",
                 status: offer.status,
                 distanceKm: offer.distanceKm ?? null,
+                expiresAt: offer.expiresAt ?? null,
                 rejectionReason: offer.rejectionReason ?? "",
                 createdAt: offer.createdAt,
                 respondedAt: offer.respondedAt ?? null
@@ -243,6 +252,38 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
                 makeLogoUrl: vSnap.makeLogoUrl || inv?.vehicleSnapshot?.makeLogoUrl || mk?.logoUrl || ""
             };
 
+            const bookingOffers = offersByBooking.get(String(b._id)) ?? [];
+            const rawPendingInsp = !inspector
+                ? bookingOffers.find((o) => (!o.role || o.role === ROLES.INSPECTOR) && o.status === "pending")
+                : null;
+            const rawPendingTech = !technician
+                ? bookingOffers.find((o) => o.role === ROLES.TECHNICIAN && o.status === "pending")
+                : null;
+            const pendingInspector = rawPendingInsp
+                ? {
+                    ...serializeStaffMember(
+                        userMap.get(rawPendingInsp.staffId),
+                        profileMap.get(rawPendingInsp.staffId),
+                        rawPendingInsp.distanceKm,
+                        rawPendingInsp.createdAt
+                    ),
+                    offerStatus: "pending",
+                    expiresAt: rawPendingInsp.expiresAt
+                }
+                : null;
+            const pendingTechnician = rawPendingTech
+                ? {
+                    ...serializeStaffMember(
+                        userMap.get(rawPendingTech.staffId),
+                        profileMap.get(rawPendingTech.staffId),
+                        rawPendingTech.distanceKm,
+                        rawPendingTech.createdAt
+                    ),
+                    offerStatus: "pending",
+                    expiresAt: rawPendingTech.expiresAt
+                }
+                : null;
+
             return {
                 id: String(b._id),
                 bookingReference: b.bookingReference,
@@ -263,15 +304,17 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
                 timeSlot: b.timeSlot,
                 customerNotes: b.customerNotes ?? "",
                 assignedInspector: serializeStaffMember(inspector, inspectorProfile, b.assignedInspectorDistanceKm, b.inspectorAssignedAt),
+                pendingInspector,
                 inspectionCompletedAt: b.inspectionCompletedAt ?? null,
                 inspectionReport: b.inspectionReport ?? null,
                 quotationDecision: b.quotationDecision ?? { decision: "pending", decidedAt: null, reason: "" },
                 assignedTechnician: serializeStaffMember(technician, technicianProfile, b.assignedTechnicianDistanceKm, b.technicianAssignedAt),
+                pendingTechnician,
                 serviceNotes: b.serviceNotes ?? "",
                 completedAt: b.completedAt ?? null,
                 cancelledAt: b.cancelledAt ?? null,
                 cancellationReason: b.cancellationReason ?? "",
-                offerHistory: offersByBooking.get(String(b._id)) ?? [],
+                offerHistory: bookingOffers,
                 invoice: inv,
                 createdAt: b.createdAt,
                 updatedAt: b.updatedAt

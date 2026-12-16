@@ -6,6 +6,7 @@ import { adminSecurityHandlers } from "../controllers/adminSecurity.js";
 import { adminStaffHandlers } from "../controllers/adminStaff.js";
 import { adminCustomerHandlers } from "../controllers/adminCustomers.js";
 import { adminCatalogHandlers } from "../controllers/adminCatalog.js";
+import { adminPartsHandlers } from "../controllers/adminParts.js";
 import { adminVehicleHandlers } from "../controllers/adminVehicles.js";
 import { adminHistoryHandlers } from "../controllers/adminHistory.js";
 import { adminReportHandlers } from "../controllers/adminReports.js";
@@ -34,6 +35,12 @@ import {
     makeInputSchema,
     modelInputSchema
 } from "../validators/vehicles.js";
+import {
+    acceptCatalogRequestSchema,
+    catalogItemSchema,
+    catalogItemStatusSchema,
+    dismissCatalogRequestSchema
+} from "../validators/parts.js";
 
 export const createAdminRouter = (dependencies) => {
     const { config } = dependencies;
@@ -44,6 +51,7 @@ export const createAdminRouter = (dependencies) => {
     const staff = adminStaffHandlers(dependencies);
     const customers = adminCustomerHandlers();
     const catalog = adminCatalogHandlers();
+    const parts = adminPartsHandlers();
     const vehicles = adminVehicleHandlers(dependencies);
     const history = adminHistoryHandlers(dependencies);
     const reports = adminReportHandlers();
@@ -62,6 +70,7 @@ export const createAdminRouter = (dependencies) => {
     router.get("/invoices/:id/pdf", history.downloadInvoicePdf);
     router.get("/reports", reports.getReport);
     router.get("/reports/pdf", reports.downloadReportPdf);
+    router.get("/reports/excel", reports.downloadReportExcel);
 
     // Admin profile & security
     router.get("/profile", security.getProfile);
@@ -80,6 +89,10 @@ export const createAdminRouter = (dependencies) => {
     router.get("/categories", catalog.listCategories);
     router.get("/packages", catalog.listPackages);
     router.get("/packages/:id", catalog.getPackage);
+
+    // Parts & services catalog read endpoints
+    router.get("/parts", parts.listItems);
+    router.get("/parts/requests", parts.listRequests);
 
     // Vehicle catalog (companies, models, new car requests) read endpoints
     router.get("/vehicles/makes", vehicles.listMakes);
@@ -141,6 +154,14 @@ export const createAdminRouter = (dependencies) => {
     router.put("/packages/:id", validate(servicePackageSchema), catalog.updatePackage);
     router.patch("/packages/:id/status", validate(packageStatusSchema), catalog.setPackageStatus);
     router.delete("/packages/:id", catalog.deletePackage);
+
+    // Parts & services catalog mutations
+    router.post("/parts", validate(catalogItemSchema), parts.createItem);
+    router.put("/parts/:id", validate(catalogItemSchema), parts.updateItem);
+    router.patch("/parts/:id/status", validate(catalogItemStatusSchema), parts.setItemStatus);
+    router.delete("/parts/:id", parts.deleteItem);
+    router.post("/parts/requests/:id/accept", validate(acceptCatalogRequestSchema), parts.acceptRequest);
+    router.post("/parts/requests/:id/dismiss", validate(dismissCatalogRequestSchema), parts.dismissRequest);
 
     return router;
 };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2, CarFront, Check, Plus, Sparkles, Upload, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { formatDate, VEHICLE_CATEGORY_OPTIONS } from "./constants";

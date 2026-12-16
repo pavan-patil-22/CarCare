@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Check, ClipboardCheck, Inbox, MapPin, Phone, RefreshCw, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/AppAlerts";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
 import { ConfirmActionModal, formatCurrency, formatDate } from "@/features/admin/constants";

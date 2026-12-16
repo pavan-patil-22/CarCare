@@ -8,6 +8,12 @@ const invoicePartSchema = new mongoose.Schema({
     total: { type: Number, required: true, min: 0 }
 }, { _id: false });
 
+const invoiceCustomServiceSchema = new mongoose.Schema({
+    name: { type: String, required: true, trim: true, maxlength: 160 },
+    notes: { type: String, trim: true, maxlength: 200, default: "" },
+    amount: { type: Number, required: true, min: 0 }
+}, { _id: false });
+
 const invoiceSchema = new mongoose.Schema({
     invoiceNumber: { type: String, required: true, unique: true, uppercase: true, trim: true },
     serviceRequestId: { type: mongoose.Schema.Types.ObjectId, ref: "ServiceRequest", required: true, unique: true },
@@ -47,10 +53,16 @@ const invoiceSchema = new mongoose.Schema({
     packageLineItem: {
         code: { type: String, required: true },
         name: { type: String, required: true },
-        amount: { type: Number, required: true, min: 0 }
+        amount: { type: Number, required: true, min: 0 },
+        originalAmount: { type: Number, min: 0, default: null },
+        planModified: { type: Boolean, default: false },
+        retainedServices: { type: [String], default: [] },
+        removedServices: { type: [String], default: [] }
     },
+    customServicesLineItems: { type: [invoiceCustomServiceSchema], default: [] },
     partsLineItems: { type: [invoicePartSchema], default: [] },
     packageAmount: { type: Number, required: true, min: 0 },
+    customServicesAmount: { type: Number, default: 0, min: 0 },
     laborAmount: { type: Number, required: true, min: 0 },
     partsAmount: { type: Number, required: true, min: 0 },
     totalAmount: { type: Number, required: true, min: 0 },

@@ -113,9 +113,16 @@ export const offerToNextTechnician = ({ serviceRequest, session = null }) =>
 
 export const advanceExpiredOffers = async ({ customerId = null, inspectorId = null, role = null } = {}) => {
     const now = new Date();
+    const customerOfferIds = customerId ? await ServiceRequest.distinct("_id", {
+        customerId,
+        status: condition("$in", [BOOKING_STATUS.INSPECTOR_OFFERED, BOOKING_STATUS.TECHNICIAN_OFFERED])
+    }) : null;
+    if (customerOfferIds?.length === 0) return;
+
     const filter = {
         status: ASSIGNMENT_STATUS.PENDING,
         expiresAt: condition("$lte", now),
+        ...(customerOfferIds ? { serviceRequestId: condition("$in", customerOfferIds) } : {}),
         ...(inspectorId ? { inspectorId } : {}),
         ...(role ? { role } : {})
     };

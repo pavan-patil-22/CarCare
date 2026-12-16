@@ -47,7 +47,7 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     const guestPage = await guestContext.newPage();
     await guestPage.goto(carcare.origin + "/");
     await expect(guestPage.getByText("Doorstep AC Gas Refill")).toBeVisible();
-    await expect(guestPage.getByText("How CarCare Works")).toBeVisible();
+    await expect(guestPage.getByText("How CarSarthi Works")).toBeVisible();
     await guestPage.getByRole("button", { name: "Hyundai" }).click();
     await expect(guestPage.getByRole("button", { name: /Creta/ })).toBeVisible();
     await guestPage.getByRole("tab", { name: "Review your quote" }).click();
@@ -79,8 +79,10 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     const custPage = await custContext.newPage();
     await custPage.goto(carcare.origin + "/login");
     await login(custPage, browserEmail("customer"));
-    await custPage.getByRole("link", { name: "My Vehicles" }).click();
-    await expect(custPage).toHaveURL(carcare.origin + "/customer/my-vehicles");
+    await expect(custPage.getByRole("link", { name: "My Vehicles" })).toHaveCount(0);
+    await custPage.getByRole("link", { name: "Book Service" }).click();
+    await expect(custPage).toHaveURL(carcare.origin + "/customer/book-service");
+    await expect(custPage.getByRole("heading", { name: "My Cars" })).toBeVisible();
 
     await custPage.getByRole("button", { name: /Add Vehicle/ }).click();
     await custPage.getByRole("button", { name: "Other / Car not listed" }).click();
@@ -88,7 +90,7 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     await custPage.getByLabel("Car model name").fill("Alcazar");
     await custPage.getByLabel("Registration number").fill("MH12AB1001");
     await custPage.getByRole("button", { name: "Save vehicle" }).click();
-    await expect(custPage.getByText("MH12AB1001")).toBeVisible();
+    await expect(custPage.getByText("MH12AB1001").first()).toBeVisible();
 
     await page.getByRole("button", { name: /New Car Requests/ }).click();
     await expect(page.getByText(/New car name: Hyundai Alcazar/)).toBeVisible();
@@ -103,7 +105,7 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     await custPage.getByLabel("Registration number").fill("MH12CD2002");
     await custPage.getByLabel("Ownership").selectOption("family");
     await custPage.getByRole("button", { name: "Save vehicle" }).click();
-    await expect(custPage.getByText("MH12CD2002")).toBeVisible();
+    await expect(custPage.getByText("MH12CD2002").first()).toBeVisible();
     await expect(custPage.getByText("Own / Primary", { exact: true })).toHaveCount(1);
     await expect(custPage.getByRole("button", { name: "Set as Own / Primary" }).first()).toBeVisible();
     await custContext.close();
