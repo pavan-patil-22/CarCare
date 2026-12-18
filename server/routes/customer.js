@@ -6,7 +6,7 @@ import { customerAddressHandlers } from "../controllers/customerAddresses.js";
 import { customerBookingHandlers } from "../controllers/customerBookings.js";
 import { validate } from "../validators/auth.js";
 import { customerVehicleCreateSchema, customerVehicleUpdateSchema } from "../validators/vehicles.js";
-import { addressSchema, cancelBookingSchema, createBookingSchema, quotationRejectSchema } from "../validators/bookings.js";
+import { addressSchema, cancelBookingSchema, coveragePointSchema, createBookingSchema, quotationRejectSchema } from "../validators/bookings.js";
 
 export const createCustomerRouter = (dependencies) => {
     const { config } = dependencies;
@@ -20,10 +20,12 @@ export const createCustomerRouter = (dependencies) => {
     router.get("/vehicles", vehicles.list);
     router.get("/addresses", addresses.list);
     router.get("/summary", bookings.summary);
+    router.get("/dashboard", bookings.dashboard);
     router.get("/bookings", bookings.list);
     router.get("/bookings/updates", bookings.updates);
     router.get("/bookings/schedule", bookings.schedule);
     router.get("/invoices", bookings.listInvoices);
+    router.get("/invoices/:id", bookings.invoice);
     router.get("/invoices/:id/pdf", bookings.downloadInvoicePdf);
 
     router.use(requireCsrf(config));
@@ -37,6 +39,7 @@ export const createCustomerRouter = (dependencies) => {
     router.delete("/addresses/:id", addresses.remove);
 
     router.post("/bookings", validate(createBookingSchema), bookings.create);
+    router.post("/bookings/check-coverage", validate(coveragePointSchema), bookings.checkCoverage);
     router.post("/bookings/:id/retry-assignment", bookings.retryAssignment);
     router.post("/bookings/:id/approve-quotation", bookings.approveQuotation);
     router.post("/bookings/:id/reject-quotation", validate(quotationRejectSchema), bookings.rejectQuotation);

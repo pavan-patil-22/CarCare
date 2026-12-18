@@ -8,17 +8,27 @@ import { ServiceCategory } from "../models/ServiceCategory.js";
 import { VehicleMake } from "../models/VehicleMake.js";
 import { VehicleModel } from "../models/VehicleModel.js";
 import { ServicePackage } from "../models/ServicePackage.js";
+import { CatalogItem } from "../models/CatalogItem.js";
+import { readServiceCoverage } from "../models/ServiceSettings.js";
 import { Invoice } from "../models/Invoice.js";
 import { nextSequenceCode } from "../models/Counter.js";
 import { BOOKING_STATUS, ServiceRequest } from "../models/ServiceRequest.js";
 import { ASSIGNMENT_STATUS, AssignmentRequest } from "../models/AssignmentRequest.js";
 import { ROLES } from "../middleware/role.js";
-import { advanceExpiredOffers, offerToNextInspector, offerToNextTechnician } from "../services/assignmentEngine.js";
+import {
+    advanceExpiredOffers,
+    offerToNextInspector,
+    offerToNextTechnician,
+    offerToSpecificTechnician
+} from "../services/assignmentEngine.js";
 import { enrichInvoices, sendInvoicePdfResponse, serializeInvoiceSummary } from "../services/invoicePdf.js";
 import { getBookingQuote } from "../services/bookingQuote.js";
 import { audit, condition, fail, sign } from "../utills/auth.js";
 import { inspectionSchedule, isBookingDate } from "../utills/bookingSchedule.js";
+import { isInServiceArea } from "../utills/geo.js";
 import { decryptSecret, encryptSecret } from "../utills/mfa.js";
+import { resolvePackagePricing } from "../utills/packagePricing.js";
+import { listCustomerVehicles } from "./customerVehicles.js";
 
 const generateOtp = () => String(randomInt(1_000_000)).padStart(6, "0");
 
@@ -92,6 +102,40 @@ const serializeStaffSummary = (user, profile, distanceKm) => user ? ({
     location: profile?.lastKnownLocation ?? null
 }) : null;
 
+const bookingSummary = (b, secret) => ({
+    id: String(b._id),
+    vehicleId: b.vehicleId ? String(b.vehicleId) : null,
+    bookingReference: b.bookingReference,
+    status: b.status,
+    vehicleSnapshot: b.vehicleSnapshot,
+    packageSnapshot: b.packageSnapshot,
+    scheduledDate: b.scheduledDate,
+    timeSlot: b.timeSlot,
+    inspectionCompletedAt: b.inspectionCompletedAt ?? null,
+    quote: getBookingQuote(b.packageSnapshot, b.inspectionReport),
+    quotationDecision: b.quotationDecision ?? null,
+    completedAt: b.completedAt ?? null,
+    createdAt: b.createdAt,
+    inspectionOtp: b.status === BOOKING_STATUS.INSPECTOR_ASSIGNED ? safeDecrypt(secret, b.inspectionOtpEnc) : null,
+    serviceOtp: b.status === BOOKING_STATUS.TECHNICIAN_ASSIGNED ? safeDecrypt(secret, b.serviceOtpEnc) : null
+});
+
+const listBookings = async (customerId, secret, { summary = false } = {}) => {
+    await advanceExpiredOffers({ customerId });
+    const query = ServiceRequest.find({ customerId }).sort({ createdAt: -1 });
+    if (summary) {
+        query.select("vehicleId bookingReference status scheduledDate timeSlot inspectionCompletedAt completedAt createdAt " +
+            "vehicleSnapshot.makeName vehicleSnapshot.modelName vehicleSnapshot.registrationNumber " +
+            "packageSnapshot.name packageSnapshot.currency packageSnapshot.basePrice quotationDecision.decision " +
+            "inspectionReport.planModified inspectionReport.modifiedPackagePrice inspectionReport.estimatedLaborCost " +
+            "inspectionReport.addedCustomServices.estimatedCost inspectionReport.requiredParts.quantity " +
+            "inspectionReport.requiredParts.estimatedUnitCost");
+    }
+    const bookings = await query.select("+inspectionOtpEnc +inspectionOtpHash +serviceOtpEnc +serviceOtpHash").lean();
+    await ensureActiveOtps(bookings, secret);
+    return bookings;
+};
+
 const hydrateBookings = async (bookings, secret) => {
     const bookingIds = bookings.map((b) => b._id);
     const staffIds = [...new Set([
@@ -105,11 +149,12 @@ const hydrateBookings = async (bookings, secret) => {
 
     const [users, profiles, pendingOffers, invoices] = await Promise.all([
         staffIds.length ? User.find({ _id: condition("$in", staffIds) }).select("name phone").lean() : [],
-        staffIds.length ? StaffProfile.find({ userId: condition("$in", staffIds) }).lean() : [],
+        staffIds.length ? StaffProfile.find({ userId: condition("$in", staffIds) })
+            .select("userId employeeId profilePhotoUrl yearsOfExperience skills qualifications lastKnownLocation").lean() : [],
         offeredIds.length ? AssignmentRequest.find({
             serviceRequestId: condition("$in", offeredIds),
             status: ASSIGNMENT_STATUS.PENDING
-        }).lean() : [],
+        }).select("serviceRequestId role expiresAt distanceKm").lean() : [],
         bookingIds.length ? Invoice.find({ serviceRequestId: condition("$in", bookingIds) }).lean() : []
     ]);
 
@@ -131,26 +176,13 @@ const hydrateBookings = async (bookings, secret) => {
             : offerMap.get(`${String(b._id)}:inspector`);
 
         return {
-            id: String(b._id),
-            bookingReference: b.bookingReference,
-            status: b.status,
-            vehicleSnapshot: b.vehicleSnapshot,
-            packageSnapshot: b.packageSnapshot,
+            ...bookingSummary(b, secret),
             location: b.location,
-            scheduledDate: b.scheduledDate,
-            timeSlot: b.timeSlot,
             customerNotes: b.customerNotes ?? "",
             inspectorAssignedAt: b.inspectorAssignedAt ?? null,
-            inspectionCompletedAt: b.inspectionCompletedAt ?? null,
             inspectionReport: b.inspectionReport ?? null,
-            quote: getBookingQuote(b.packageSnapshot, b.inspectionReport),
-            quotationDecision: b.quotationDecision ?? null,
             technicianAssignedAt: b.technicianAssignedAt ?? null,
             serviceNotes: b.serviceNotes ?? "",
-            completedAt: b.completedAt ?? null,
-            createdAt: b.createdAt,
-            inspectionOtp: b.status === BOOKING_STATUS.INSPECTOR_ASSIGNED ? safeDecrypt(secret, b.inspectionOtpEnc) : null,
-            serviceOtp: b.status === BOOKING_STATUS.TECHNICIAN_ASSIGNED ? safeDecrypt(secret, b.serviceOtpEnc) : null,
             pendingOffer: activeOffer ? {
                 expiresAt: activeOffer.expiresAt,
                 distanceKm: activeOffer.distanceKm ?? null
@@ -167,6 +199,25 @@ const hydrateBookings = async (bookings, secret) => {
 };
 
 export const customerBookingHandlers = ({ config, send }) => ({
+    dashboard: async (req, res) => {
+        const customerId = req.user._id;
+        const [bookings, vehicles, invoices] = await Promise.all([
+            listBookings(customerId, config.secret, { summary: true }),
+            listCustomerVehicles(customerId),
+            Invoice.find({ customerId }).sort({ issuedAt: -1 }).select(
+                "invoiceNumber bookingReference serviceRequestId totalAmount currency issuedAt createdAt packageLineItem.name " +
+                "vehicleSnapshot.makeName vehicleSnapshot.modelName vehicleSnapshot.registrationNumber"
+            ).lean()
+        ]);
+        return res.json({
+            bookings: bookings.map((b) => bookingSummary(b, config.secret)),
+            vehicles: vehicles.map(({ id, makeName, modelName, registrationNumber }) => ({ id, makeName, modelName, registrationNumber })),
+            invoices: invoices.map(({ _id, packageLineItem, ...invoice }) => ({
+                id: String(_id), ...invoice, packageSnapshot: packageLineItem
+            }))
+        });
+    },
+
     updates: async (req, res) => {
         const customerId = req.user._id;
         await advanceExpiredOffers({ customerId });
@@ -199,12 +250,7 @@ export const customerBookingHandlers = ({ config, send }) => ({
     },
 
     list: async (req, res) => {
-        await advanceExpiredOffers({ customerId: req.user._id });
-        const bookings = await ServiceRequest.find({ customerId: req.user._id })
-            .select("+inspectionOtpEnc +inspectionOtpHash +serviceOtpEnc +serviceOtpHash")
-            .sort({ createdAt: -1 })
-            .lean();
-        await ensureActiveOtps(bookings, config.secret);
+        const bookings = await listBookings(req.user._id, config.secret);
         return res.json({ items: await hydrateBookings(bookings, config.secret) });
     },
 
@@ -214,6 +260,11 @@ export const customerBookingHandlers = ({ config, send }) => ({
             return fail(res, 400, "INVALID_SCHEDULE", "Choose a valid inspection date.");
         }
         return res.json(inspectionSchedule(date));
+    },
+
+    checkCoverage: async (req, res) => {
+        const coverage = await readServiceCoverage();
+        return res.json({ covered: isInServiceArea(req.input, coverage) });
     },
 
     create: async (req, res) => {
@@ -238,16 +289,23 @@ export const customerBookingHandlers = ({ config, send }) => ({
             return fail(res, 400, "VEHICLE_CATEGORY_MISMATCH", `This service package does not support ${vehicle.vehicleCategory} vehicles.`);
         }
 
-        const [vehicleModel, vehicleMake, serviceCategory] = await Promise.all([
+        const [vehicleModel, vehicleMake, serviceCategory, catalogItems] = await Promise.all([
             vehicle.modelId ? VehicleModel.findById(vehicle.modelId).select("imageUrl").lean() : null,
             vehicle.makeId ? VehicleMake.findById(vehicle.makeId).select("logoUrl").lean() : null,
-            ServiceCategory.findById(servicePkg.categoryId).select("name").lean()
+            ServiceCategory.findById(servicePkg.categoryId).select("name").lean(),
+            servicePkg.includedItems?.length
+                ? CatalogItem.find({ _id: condition("$in", servicePkg.includedItems.map((i) => i.catalogItemId).filter(Boolean)) }).lean()
+                : []
         ]);
+        const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
+        const resolvedPricing = resolvePackagePricing(servicePkg, catalogMap, vehicle);
 
-        let created;
         let offerResult;
 
-        await mongoose.connection.transaction(async (session) => {
+        const created = await mongoose.connection.transaction(async (session) => {
+            const coverage = await readServiceCoverage(session);
+            if (!isInServiceArea(input.location, coverage)) return null;
+
             if (input.saveAddress) {
                 const addressCount = await CustomerAddress.countDocuments({ userId: req.user._id }).session(session);
                 if (addressCount < 10) {
@@ -280,6 +338,8 @@ export const customerBookingHandlers = ({ config, send }) => ({
                 vehicleId: vehicle._id,
                 packageId: servicePkg._id,
                 vehicleSnapshot: {
+                    makeId: vehicle.makeId ?? null,
+                    modelId: vehicle.modelId ?? null,
                     makeName: vehicle.makeName,
                     modelName: vehicle.modelName,
                     vehicleCategory: vehicle.vehicleCategory,
@@ -295,7 +355,11 @@ export const customerBookingHandlers = ({ config, send }) => ({
                 packageSnapshot: {
                     code: servicePkg.code,
                     name: servicePkg.name,
-                    basePrice: servicePkg.basePrice,
+                    basePrice: resolvedPricing.finalPrice,
+                    originalItemsSubtotal: resolvedPricing.subtotal,
+                    discountType: resolvedPricing.discountType,
+                    discountValue: resolvedPricing.discountValue,
+                    discountAmount: resolvedPricing.discountAmount,
                     currency: servicePkg.currency ?? "INR",
                     estimatedDurationMinutes: servicePkg.estimatedDurationMinutes,
                     categoryName: serviceCategory?.name,
@@ -304,8 +368,16 @@ export const customerBookingHandlers = ({ config, send }) => ({
                     vehicleCategories: servicePkg.vehicleCategories,
                     requiresInspection: servicePkg.requiresInspection,
                     includedChecklist: servicePkg.includedChecklist,
-                    includedItems: servicePkg.includedItems ?? [],
-                    calculatedItemsTotal: servicePkg.calculatedItemsTotal ?? 0,
+                    includedItems: resolvedPricing.items.length
+                        ? resolvedPricing.items.map(({ catalogItemId, name, itemType, unitPrice, quantity }) => ({
+                            catalogItemId,
+                            name,
+                            itemType,
+                            unitPrice,
+                            quantity
+                        }))
+                        : (servicePkg.includedItems ?? []),
+                    calculatedItemsTotal: resolvedPricing.subtotal,
                     recommendedIntervalKm: servicePkg.recommendedIntervalKm,
                     recommendedIntervalMonths: servicePkg.recommendedIntervalMonths,
                     warrantyDays: servicePkg.warrantyDays
@@ -323,10 +395,14 @@ export const customerBookingHandlers = ({ config, send }) => ({
                 { session }
             );
 
-            offerResult = await offerToNextInspector({ serviceRequest: booking, session });
+            offerResult = await offerToNextInspector({ serviceRequest: booking, session, coverage });
             await booking.save({ session });
-            created = booking.toObject();
+            return booking.toObject();
         });
+
+        if (!created) {
+            return fail(res, 400, "OUTSIDE_SERVICE_AREA", "Sorry, we don’t serve this area yet. We hope to be here soon.");
+        }
 
         await audit("service_booking_created", req.user._id, {
             targetId: created._id,
@@ -370,7 +446,18 @@ export const customerBookingHandlers = ({ config, send }) => ({
         }
 
         booking.quotationDecision = { decision: "approved", decidedAt: new Date(), reason: "" };
-        const offerResult = await offerToNextTechnician({ serviceRequest: booking });
+        let offerResult = null;
+        if (booking.preferredTechnicianId) {
+            offerResult = await offerToSpecificTechnician({
+                serviceRequest: booking,
+                technicianUserId: booking.preferredTechnicianId,
+                selectionSource: booking.technicianSelectionSource || "inspector"
+            });
+        }
+        if (!offerResult?.offered) {
+            booking.technicianSelectionSource = "auto";
+            offerResult = await offerToNextTechnician({ serviceRequest: booking });
+        }
         await booking.save();
 
         await audit("quotation_approved", req.user._id, {
@@ -393,7 +480,9 @@ export const customerBookingHandlers = ({ config, send }) => ({
         return res.json({
             booking: hydrated,
             message: offerResult?.offered
-                ? "Quotation approved! We have dispatched your job to the nearest available technician."
+                ? (booking.preferredTechnicianId && offerResult.candidate?.user?._id && String(offerResult.candidate.user._id) === String(booking.preferredTechnicianId)
+                    ? `Quotation approved! Your job has been sent to the selected technician (${offerResult.candidate.user.name}).`
+                    : "Quotation approved! We have dispatched your job to the nearest available technician.")
                 : "Quotation approved! No technician is currently available nearby; you can retry technician search shortly."
         });
     },
@@ -514,6 +603,15 @@ export const customerBookingHandlers = ({ config, send }) => ({
         const invoices = await Invoice.find({ customerId: req.user._id }).sort({ issuedAt: -1 }).lean();
         const enriched = await enrichInvoices(invoices);
         return res.json({ items: enriched.map(serializeInvoiceSummary) });
+    },
+
+    invoice: async (req, res) => {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) return fail(res, 404, "NOT_FOUND", "Invoice not found.");
+        const invoice = await Invoice.findOne({ _id: id, customerId: req.user._id }).lean();
+        if (!invoice) return fail(res, 404, "NOT_FOUND", "Invoice not found.");
+        const [enriched] = await enrichInvoices([invoice]);
+        return res.json({ invoice: serializeInvoiceSummary(enriched) });
     },
 
     downloadInvoicePdf: async (req, res) => {

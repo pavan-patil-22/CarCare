@@ -1,10 +1,10 @@
-# Car Sarthi India authentication milestone
+# CarSarthi India authentication milestone
 
-Car Sarthi India provides one authentication system for customers, inspectors, technicians, and administrators. The client includes public information pages and four guarded workspaces. The health endpoint, MongoDB configuration, role and account status definitions, Argon2id helper, and Brevo service remain the foundation.
+CarSarthi India provides one authentication system for customers, inspectors, technicians, and administrators. The client includes public information pages and four guarded workspaces. The health endpoint, MongoDB configuration, role and account status definitions, Argon2id helper, and Brevo service remain the foundation.
 
 ## Start locally
 
-Use Node.js 22.12 or newer and a MongoDB replica set. Signup verification uses a transaction to consume the pending registration and create the verified user together. A single-node replica set is sufficient for local development. Use a dedicated development database and initialize its replica set before starting Car Sarthi India.
+Use Node.js 22.12 or newer and a MongoDB replica set. Signup verification uses a transaction to consume the pending registration and create the verified user together. A single-node replica set is sufficient for local development. Use a dedicated development database and initialize its replica set before starting CarSarthi India.
 
 In `server/.env`, retain your existing settings and add the values shown in `server/.env.example`. When working locally, use `NODE_ENV=development`, `CLIENT_URL=http://localhost:3000`, and `APP_URL=http://localhost:3000`. Generate a random 32-byte hexadecimal secret and keep it in the server environment.
 
@@ -41,7 +41,7 @@ The client listens on port 3000 and proxies `/api` to port 8000. For deployment,
 | `DEV_SEED_DB_NAME` | Explicit confirmation of the development database. Must match `DB_NAME`. |
 | `DEV_ADMIN_PASSWORD`, `DEV_CUSTOMER_PASSWORD`, `DEV_INSPECTOR_PASSWORD`, `DEV_TECHNICIAN_PASSWORD` | Local seed passwords, 15 to 128 characters. |
 | `VITE_API_BASE_URL` | Optional public frontend API URL. Defaults to `/api`. |
-| `APP_NAME`, `BREVO_SENDER_NAME` | Set both to `Car Sarthi India` on the backend for branded transactional emails and sender display. |
+| `APP_NAME`, `BREVO_SENDER_NAME` | Set both to `CarSarthi` on the backend for branded transactional emails and sender display. |
 
 Existing database, origin and Brevo settings remain required for their respective features. Configure your Brevo API key, verified sender and app branding before trying real signup or password recovery.
 
@@ -56,12 +56,14 @@ npm run seed:dev
 
 Use `seed:dev` only with a loopback MongoDB URI, an isolated database named `carcare_dev` or `carcare_dev_<suffix>`, and a matching `DEV_SEED_DB_NAME`. The operation is idempotent. If an administrator already exists, use that developer account or a fresh development database.
 
+New development accounts use the addresses below. Existing accounts keep their original email addresses.
+
 | Role | Fictional email | Dashboard |
 | --- | --- | --- |
-| Admin | `admin@carcare.example.test` | `/admin` |
-| Customer | `customer@carcare.example.test` | `/customer` |
-| Inspector | `inspector@carcare.example.test` | `/inspector` |
-| Technician | `technician@carcare.example.test` | `/technician` |
+| Admin | `admin@carsarthi.example.test` | `/admin` |
+| Customer | `customer@carsarthi.example.test` | `/customer` |
+| Inspector | `inspector@carsarthi.example.test` | `/inspector` |
+| Technician | `technician@carsarthi.example.test` | `/technician` |
 
 Open `/login` and enter the role's email and corresponding seed password. Refresh the dashboard to verify the session restores. Try a different role's dashboard to verify the 403 page. Sign out from the account menu. To exercise registration or recovery manually, use an approved inbox that can receive Brevo email.
 

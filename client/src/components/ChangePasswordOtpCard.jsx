@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Mail, ShieldCheck } from "lucide-react";
-import { Button, Card, ErrorBanner, Input } from "@/components/ui/primitives";
+import { Button, Card, ErrorBanner, Input, RequiredMark } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 
 export function ChangePasswordOtpCard({ email }) {
@@ -100,7 +100,7 @@ export function ChangePasswordOtpCard({ email }) {
 
             <form className="grid gap-4" onSubmit={submit}>
                 <div className="field sm:max-w-xs">
-                    <label htmlFor="pwd-change-otp">Email verification OTP</label>
+                    <label htmlFor="pwd-change-otp">Email verification OTP<RequiredMark /></label>
                     <Input
                         id="pwd-change-otp"
                         inputMode="numeric"
@@ -114,7 +114,7 @@ export function ChangePasswordOtpCard({ email }) {
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="field">
-                        <label htmlFor="pwd-change-new">New password</label>
+                        <label htmlFor="pwd-change-new">New password<RequiredMark /></label>
                         <Input
                             id="pwd-change-new"
                             type="password"
@@ -128,7 +128,7 @@ export function ChangePasswordOtpCard({ email }) {
                         <span className="text-xs text-muted-foreground">Use 5 to 128 characters.</span>
                     </div>
                     <div className="field">
-                        <label htmlFor="pwd-change-confirm">Confirm new password</label>
+                        <label htmlFor="pwd-change-confirm">Confirm new password<RequiredMark /></label>
                         <Input
                             id="pwd-change-confirm"
                             type="password"

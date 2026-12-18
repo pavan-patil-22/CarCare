@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import User from "../models/User.js";
 import { AuthAudit } from "../models/auth.js";
 import { StaffProfile } from "../models/StaffProfile.js";
@@ -11,6 +12,8 @@ import { CatalogItemRequest } from "../models/CatalogItemRequest.js";
 import { BOOKING_STATUS, ServiceRequest } from "../models/ServiceRequest.js";
 import { Invoice } from "../models/Invoice.js";
 import { Enquiry } from "../models/Enquiry.js";
+import { parseReportRange } from "./adminReports.js";
+import { getStaffPerformanceMap } from "../services/staffPerformance.js";
 import { ACCOUNT_STATUS } from "../accountStatus.js";
 import { ROLES, STAFF_ROLES } from "../middleware/role.js";
 import { AVAILABILITY_STATUS, INVITATION_STATUS } from "../models/constants.js";
@@ -65,78 +68,123 @@ const ADMIN_AUDIT_EVENTS = [
     "enquiry_reply_unconfirmed"
 ];
 
+const countWhen = (condition) => ({ $sum: { $cond: [condition, 1, 0] } });
+const total = { $sum: 1 };
+const summarize = async (model, filter, fields) => {
+    const [row] = await model.aggregate([{ $match: filter }, { $group: { _id: null, ...fields } }]);
+    return row ?? {};
+};
+
+const inspectorOverview = async (range = {}) => {
+    const [inspectorUsers, inspectorProfiles, inspectorStatsMap] = await Promise.all([
+        User.find({ role: ROLES.INSPECTOR }).select("name email status").lean(),
+        StaffProfile.find({ role: ROLES.INSPECTOR }).select("userId employeeId availabilityStatus").lean(),
+        getStaffPerformanceMap({ role: ROLES.INSPECTOR, ...range })
+    ]);
+    const inspectorProfileMap = new Map(inspectorProfiles.map((p) => [String(p.userId), p]));
+
+    const performance = inspectorUsers.map((insp) => {
+        const key = String(insp._id);
+        const profile = inspectorProfileMap.get(key);
+        const stats = inspectorStatsMap.get(key);
+        return {
+            id: key,
+            employeeId: profile?.employeeId ?? "",
+            name: insp.name,
+            email: insp.email,
+            accountStatus: insp.status,
+            availabilityStatus: profile?.availabilityStatus ?? AVAILABILITY_STATUS.OFFLINE,
+            acceptedCount: stats?.acceptedCount ?? 0,
+            rejectedCount: stats?.rejectedCount ?? 0,
+            completedCount: stats?.completedCount ?? 0,
+            pendingCount: stats?.pendingCount ?? 0
+        };
+    }).sort((a, b) => (b.acceptedCount - a.acceptedCount) || (b.rejectedCount - a.rejectedCount) || a.name.localeCompare(b.name));
+    return {
+        performance,
+        total: inspectorUsers.length,
+        active: inspectorUsers.filter((user) => user.status === ACCOUNT_STATUS.ACTIVE).length,
+        available: inspectorProfiles.filter((profile) => profile.availabilityStatus === AVAILABILITY_STATUS.AVAILABLE).length
+    };
+};
+
 export const adminDashboardHandlers = () => ({
+    inspectors: async (_req, res) => {
+        const { performance } = await inspectorOverview();
+        return res.json({ inspectorPerformance: performance });
+    },
+
     overview: async (req, res) => {
         const now = new Date();
+        const range = parseReportRange({ ...req.query, period: req.query.period || "all" }, now);
+        const hasRange = Boolean(range.startUtc && range.endUtc);
+        const utcWindow = hasRange ? mongoose.trusted({ $gte: range.startUtc, $lte: range.endUtc }) : null;
+        const dateWindow = hasRange ? mongoose.trusted({ $gte: range.startDate, $lte: range.endDate }) : null;
+        const bookingRangeFilter = hasRange ? {
+            $or: [
+                { createdAt: utcWindow },
+                { inspectionCompletedAt: utcWindow },
+                { completedAt: utcWindow },
+                { scheduledDate: dateWindow }
+            ]
+        } : {};
+        const createdRangeFilter = hasRange ? { createdAt: utcWindow } : {};
+        const issuedRangeFilter = hasRange ? { issuedAt: utcWindow } : {};
+
+        const closedStatuses = [BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.QUOTATION_REJECTED];
+        const active = countWhen({ $eq: ["$status", ACCOUNT_STATUS.ACTIVE] });
         const [
-            totalCustomers,
-            activeCustomers,
-            suspendedCustomers,
-            inactiveCustomers,
-            totalInspectors,
-            activeInspectors,
-            availableInspectors,
-            totalTechnicians,
-            activeTechnicians,
-            availableTechnicians,
-            totalCategories,
-            activeCategories,
-            activePackages,
-            inactivePackages,
-            totalMakes,
-            totalModels,
-            pendingCarRequests,
-            totalCatalogItems,
-            pendingPartRequests,
-            totalServiceRequests,
-            activeServiceRequests,
-            totalInvoices,
-            totalEnquiries,
-            pendingEnquiries,
-            pendingInviteUsers,
-            recentEvents
+            customers, inspectors, technicians, availableTechnicians, categories, packages,
+            totalMakes, totalModels, pendingCarRequests, totalCatalogItems, pendingPartRequests,
+            bookings, invoices, enquiries, pendingInviteUsers, recentEvents
         ] = await Promise.all([
-            User.countDocuments({ role: ROLES.CUSTOMER }),
-            User.countDocuments({ role: ROLES.CUSTOMER, status: ACCOUNT_STATUS.ACTIVE }),
-            User.countDocuments({ role: ROLES.CUSTOMER, status: ACCOUNT_STATUS.SUSPENDED }),
-            User.countDocuments({ role: ROLES.CUSTOMER, status: ACCOUNT_STATUS.INACTIVE }),
-            User.countDocuments({ role: ROLES.INSPECTOR }),
-            User.countDocuments({ role: ROLES.INSPECTOR, status: ACCOUNT_STATUS.ACTIVE }),
-            StaffProfile.countDocuments({ role: ROLES.INSPECTOR, availabilityStatus: AVAILABILITY_STATUS.AVAILABLE }),
-            User.countDocuments({ role: ROLES.TECHNICIAN }),
-            User.countDocuments({ role: ROLES.TECHNICIAN, status: ACCOUNT_STATUS.ACTIVE }),
+            summarize(User, { role: ROLES.CUSTOMER, ...createdRangeFilter }, {
+                total, active,
+                suspended: countWhen({ $eq: ["$status", ACCOUNT_STATUS.SUSPENDED] }),
+                inactive: countWhen({ $eq: ["$status", ACCOUNT_STATUS.INACTIVE] })
+            }),
+            inspectorOverview(range),
+            summarize(User, { role: ROLES.TECHNICIAN }, { total, active }),
             StaffProfile.countDocuments({ role: ROLES.TECHNICIAN, availabilityStatus: AVAILABILITY_STATUS.AVAILABLE }),
-            ServiceCategory.countDocuments(),
-            ServiceCategory.countDocuments({ isActive: true }),
-            ServicePackage.countDocuments({ isActive: true }),
-            ServicePackage.countDocuments({ isActive: false }),
-            VehicleMake.countDocuments(),
-            VehicleModel.countDocuments(),
-            VehicleSuggestion.countDocuments({ status: "pending" }),
-            CatalogItem.countDocuments(),
-            CatalogItemRequest.countDocuments({ status: "pending" }),
-            ServiceRequest.countDocuments(),
-            ServiceRequest.countDocuments({ status: condition("$nin", [
-                BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.QUOTATION_REJECTED
-            ]) }),
-            Invoice.countDocuments(),
-            Enquiry.countDocuments(),
-            Enquiry.countDocuments({ emailReply: null }),
+            summarize(ServiceCategory, {}, { total, active: countWhen({ $eq: ["$isActive", true] }) }),
+            summarize(ServicePackage, {}, {
+                active: countWhen({ $eq: ["$isActive", true] }),
+                inactive: countWhen({ $eq: ["$isActive", false] })
+            }),
+            VehicleMake.countDocuments().hint({ _id: 1 }),
+            VehicleModel.countDocuments().hint({ _id: 1 }),
+            VehicleSuggestion.countDocuments({ status: "pending", ...createdRangeFilter }),
+            CatalogItem.countDocuments().hint({ _id: 1 }),
+            CatalogItemRequest.countDocuments({ status: "pending", ...createdRangeFilter }),
+            summarize(ServiceRequest, bookingRangeFilter, {
+                total,
+                active: countWhen({ $not: [{ $in: ["$status", closedStatuses] }] }),
+                completed: countWhen({ $eq: ["$status", BOOKING_STATUS.COMPLETED] })
+            }),
+            summarize(Invoice, issuedRangeFilter, { total, revenue: { $sum: "$totalAmount" } }),
+            summarize(Enquiry, createdRangeFilter, {
+                total,
+                pending: countWhen({ $eq: [{ $ifNull: ["$emailReply", null] }, null] })
+            }),
             User.find({
                 role: condition("$in", STAFF_ROLES),
                 status: ACCOUNT_STATUS.PENDING,
                 invitationStatus: INVITATION_STATUS.PENDING
-            }).select("+invitationExpiresAt").sort({ invitedAt: -1 }).limit(10).lean(),
-            AuthAudit.find({ event: condition("$in", ADMIN_AUDIT_EVENTS) }).sort({ createdAt: -1 }).limit(12).lean()
+            }).select("name email role invitedAt createdAt +invitationExpiresAt").sort({ invitedAt: -1 }).limit(10).lean(),
+            AuthAudit.find({
+                event: condition("$in", ADMIN_AUDIT_EVENTS),
+                ...createdRangeFilter
+            }).select("event summary actorId userId createdAt").sort({ createdAt: -1 }).limit(12).lean()
         ]);
 
-        const inviteProfiles = pendingInviteUsers.length
-            ? await StaffProfile.find({ userId: condition("$in", pendingInviteUsers.map((u) => u._id)) }).lean()
-            : [];
-        const profileMap = new Map(inviteProfiles.map((p) => [String(p.userId), p]));
-
         const actorIds = [...new Set(recentEvents.map((e) => e.actorId || e.userId).filter(Boolean).map(String))];
-        const actors = actorIds.length ? await User.find({ _id: condition("$in", actorIds) }).select("name role").lean() : [];
+        const [inviteProfiles, actors] = await Promise.all([
+            pendingInviteUsers.length
+                ? StaffProfile.find({ userId: condition("$in", pendingInviteUsers.map((u) => u._id)) }).select("userId employeeId").lean()
+                : [],
+            actorIds.length ? User.find({ _id: condition("$in", actorIds) }).select("name").lean() : []
+        ]);
+        const profileMap = new Map(inviteProfiles.map((p) => [String(p.userId), p]));
         const actorMap = new Map(actors.map((a) => [String(a._id), a]));
 
         const pendingInvitations = pendingInviteUsers.map((u) => ({
@@ -164,29 +212,29 @@ export const adminDashboardHandlers = () => ({
         return res.json({
             metrics: {
                 customers: {
-                    total: totalCustomers,
-                    active: activeCustomers,
-                    suspended: suspendedCustomers,
-                    inactive: inactiveCustomers
+                    total: customers.total ?? 0,
+                    active: customers.active ?? 0,
+                    suspended: customers.suspended ?? 0,
+                    inactive: customers.inactive ?? 0
                 },
                 inspectors: {
-                    total: totalInspectors,
-                    active: activeInspectors,
-                    available: availableInspectors
+                    total: inspectors.total,
+                    active: inspectors.active,
+                    available: inspectors.available
                 },
                 technicians: {
-                    total: totalTechnicians,
-                    active: activeTechnicians,
+                    total: technicians.total ?? 0,
+                    active: technicians.active ?? 0,
                     available: availableTechnicians
                 },
                 staffAvailability: {
-                    availableTotal: availableInspectors + availableTechnicians
+                    availableTotal: inspectors.available + availableTechnicians
                 },
                 catalog: {
-                    totalCategories,
-                    activeCategories,
-                    activePackages,
-                    inactivePackages
+                    totalCategories: categories.total ?? 0,
+                    activeCategories: categories.active ?? 0,
+                    activePackages: packages.active ?? 0,
+                    inactivePackages: packages.inactive ?? 0
                 },
                 vehicleCatalog: {
                     totalMakes,
@@ -198,19 +246,30 @@ export const adminDashboardHandlers = () => ({
                     pendingRequests: pendingPartRequests
                 },
                 bookings: {
-                    total: totalServiceRequests,
-                    active: activeServiceRequests
+                    total: bookings.total ?? 0,
+                    active: bookings.active ?? 0,
+                    completed: bookings.completed ?? 0
                 },
                 invoices: {
-                    total: totalInvoices
+                    total: invoices.total ?? 0,
+                    totalRevenue: Number((invoices.revenue ?? 0).toFixed(2))
                 },
                 enquiries: {
-                    total: totalEnquiries,
-                    pending: pendingEnquiries
+                    total: enquiries.total ?? 0,
+                    pending: enquiries.pending ?? 0
                 },
                 pendingInvitationsCount: pendingInvitations.length
             },
+            filter: {
+                period: range.period,
+                label: range.label,
+                startDate: range.startDate,
+                endDate: range.endDate,
+                date: range.date || null,
+                month: range.month || null
+            },
             pendingInvitations,
+            inspectorPerformance: inspectors.performance,
             recentActivity,
             unavailableModules: [
                 { key: "payments", label: "Payments", reason: "Online payment gateway settlement is not configured yet." }

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff } from "lucide-react";
-import { Button, Input } from "@/components/ui/primitives";
+import { Button, Input, RequiredMark } from "@/components/ui/primitives";
 
 export function useAuthForm(schema, defaultValues = {}) {
     const form = useForm({ resolver: zodResolver(schema), defaultValues });
@@ -32,25 +32,25 @@ export function FormError({ error }) {
     return error ? <p role="alert" className="notice notice-error">{error}</p> : null;
 }
 
-export function FormField({ form, name, label, hint, ...input }) {
+export function FormField({ form, name, label, hint, required = true, ...input }) {
     const error = form.formState.errors[name]?.message;
     const description = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(" ");
     return (
         <div className="field">
-            <label htmlFor={name}>{label}</label>
-            <Input id={name} aria-invalid={!!error} aria-describedby={description || undefined} {...input} {...form.register(name)} />
+            <label htmlFor={name}>{label}{required && <RequiredMark />}</label>
+            <Input id={name} aria-required={required || undefined} aria-invalid={!!error} aria-describedby={description || undefined} {...input} {...form.register(name)} />
             {hint && <span id={`${name}-hint`} className="text-xs text-muted-foreground">{hint}</span>}
             {error && <span id={`${name}-error`} className="field-error">{error}</span>}
         </div>
     );
 }
 
-export function PasswordField({ form, name = "password", label = "Password", autoComplete, toggle = true }) {
+export function PasswordField({ form, name = "password", label = "Password", autoComplete, toggle = true, required = true }) {
     const [visible, setVisible] = useState(false);
     return (
         <div className="relative">
             <FormField form={form} name={name} label={label} type={visible ? "text" : "password"} autoComplete={autoComplete}
-                className={toggle ? "pr-12" : undefined} />
+                required={required} className={toggle ? "pr-12" : undefined} />
             {toggle && (
                 <Button variant="ghost" type="button" className="absolute right-0 top-[1.625rem] min-w-11 px-2"
                     aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((value) => !value)}>

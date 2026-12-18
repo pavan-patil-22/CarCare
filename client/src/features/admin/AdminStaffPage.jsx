@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardCheck, Mail, Plus, RefreshCw, Search, ShieldOff, UserCheck, UserX, Wrench } from "lucide-react";
+import { BarChart3, ClipboardCheck, Mail, Plus, RefreshCw, Search, ShieldOff, UserCheck, UserX, Wrench } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import {
-    Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea
+    Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark, Select, Textarea
 } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import {
@@ -76,6 +76,7 @@ export function AdminStaffPage({ role }) {
     const Icon = isInspector ? ClipboardCheck : Wrench;
 
     const [items, setItems] = useState([]);
+    const [perfSummary, setPerfSummary] = useState({ acceptedCount: 0, rejectedCount: 0, completedCount: 0, pendingCount: 0 });
     const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -85,29 +86,60 @@ export function AdminStaffPage({ role }) {
     const [formModal, setFormModal] = useState({ open: false, mode: "invite", staffId: null, data: EMPTY_FORM });
     const [saving, setSaving] = useState(false);
     const [detailModal, setDetailModal] = useState({ open: false, loading: false, data: null });
+    const [perfModal, setPerfModal] = useState({ open: false, loading: false, rows: [] });
+    const [perfFilters, setPerfFilters] = useState({ q: "", availability: "", activity: "", sortBy: "accepted" });
     const [confirmModal, setConfirmModal] = useState({ open: false, action: null, staff: null, busy: false });
 
-    const load = useCallback(async () => {
+    const sumPerfTotals = (rows) => rows.reduce((acc, r) => ({
+        acceptedCount: acc.acceptedCount + (r.acceptedCount || 0),
+        rejectedCount: acc.rejectedCount + (r.rejectedCount || 0),
+        completedCount: acc.completedCount + (r.completedCount || 0),
+        pendingCount: acc.pendingCount + (r.pendingCount || 0)
+    }), { acceptedCount: 0, rejectedCount: 0, completedCount: 0, pendingCount: 0 });
+
+    const load = useCallback(async (signal) => {
         setLoading(true);
         setError("");
         try {
             const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== "" && v !== null));
-            const res = await api.get(`/admin/staff/${role}`, { params });
+            const res = await api.get(`/admin/staff/${role}`, { params, signal });
+            if (signal?.aborted) return;
             setItems(res.items);
+            setPerfSummary(res.performanceSummary);
             setPagination(res.pagination);
         } catch (err) {
-            setError(err.message);
+            if (!signal?.aborted) setError(err.message);
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     }, [filters, role]);
 
     useEffect(() => {
-        void load();
-    }, [load]);
+        const controller = new AbortController();
+        const delay = filters.q || filters.skill || filters.serviceArea ? 250 : 0;
+        const timer = setTimeout(() => void load(controller.signal), delay);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [filters, load]);
 
     const openInvite = () => setFormModal({ open: true, mode: "invite", staffId: null, data: EMPTY_FORM });
     const openEdit = (staff) => setFormModal({ open: true, mode: "edit", staffId: staff.id, data: toFormState(staff) });
+
+    const openPerformance = async () => {
+        setPerfFilters({ q: "", availability: "", activity: "", sortBy: "accepted" });
+        setPerfModal({ open: true, loading: true, rows: [] });
+        try {
+            const res = await api.get("/admin/dashboard/inspectors");
+            const rows = res.inspectorPerformance;
+            setPerfSummary(sumPerfTotals(rows));
+            setPerfModal({ open: true, loading: false, rows });
+        } catch (err) {
+            toast.error(err.message);
+            setPerfModal({ open: false, loading: false, rows: [] });
+        }
+    };
 
     const openDetails = async (staff) => {
         setDetailModal({ open: true, loading: true, data: null });
@@ -228,7 +260,18 @@ export function AdminStaffPage({ role }) {
                 <p className="text-sm text-muted-foreground">
                     Invite, onboard, and manage doorstep vehicle {plural.toLowerCase()}, skills, service areas, and account status.
                 </p>
-                <Button type="button" onClick={openInvite}><Plus size={16} /> Invite {singular}</Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    {isInspector && (
+                        <Button type="button" variant="outline" onClick={() => void openPerformance()}>
+                            <BarChart3 size={16} aria-hidden="true" /> Performance
+                            <Badge variant="success" className="tabular-nums">{perfSummary.acceptedCount} accepted</Badge>
+                            <Badge variant={perfSummary.rejectedCount > 0 ? "danger" : "neutral"} className="tabular-nums">
+                                {perfSummary.rejectedCount} rejected
+                            </Badge>
+                        </Button>
+                    )}
+                    <Button type="button" onClick={openInvite}><Plus size={16} /> Invite {singular}</Button>
+                </div>
             </div>
 
             <Card className="grid gap-3">
@@ -277,8 +320,7 @@ export function AdminStaffPage({ role }) {
 
             {loading ? <Loading label={`Loading ${plural.toLowerCase()}…`} /> : items.length === 0 ? (
                 <EmptyState icon={Icon} title={`No ${plural.toLowerCase()} found`}
-                    description={`Invite a ${singular.toLowerCase()} or adjust your search and filter criteria.`}
-                    action={<Button type="button" onClick={openInvite}><Plus size={16} /> Invite {singular}</Button>} />
+                    description={`Use the Invite ${singular} button above or adjust your filters.`} />
             ) : (
                 <Card className="p-0 overflow-hidden">
                     <div className="overflow-x-auto">
@@ -359,17 +401,17 @@ export function AdminStaffPage({ role }) {
                 <form className="grid gap-4" onSubmit={submitForm}>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
-                            <label htmlFor="staff-name">Full name</label>
+                            <label htmlFor="staff-name">Full name<RequiredMark /></label>
                             <Input id="staff-name" required minLength={2} maxLength={100} value={fd.name}
                                 onChange={(e) => setFormModal((p) => ({ ...p, data: { ...p.data, name: e.target.value } }))} />
                         </div>
                         <div className="field">
-                            <label htmlFor="staff-email">Email address</label>
+                            <label htmlFor="staff-email">Email address<RequiredMark /></label>
                             <Input id="staff-email" type="email" required disabled={formModal.mode === "edit"} value={fd.email}
                                 onChange={(e) => setFormModal((p) => ({ ...p, data: { ...p.data, email: e.target.value } }))} />
                         </div>
                         <div className="field">
-                            <label htmlFor="staff-phone">Phone number</label>
+                            <label htmlFor="staff-phone">Phone number<RequiredMark /></label>
                             <Input id="staff-phone" required placeholder="+919876543210" value={fd.phone}
                                 onChange={(e) => setFormModal((p) => ({ ...p, data: { ...p.data, phone: e.target.value } }))} />
                         </div>
@@ -412,7 +454,7 @@ export function AdminStaffPage({ role }) {
                             <span className="text-xs text-muted-foreground">Comma-separated list.</span>
                         </div>
                         <div className="field">
-                            <label htmlFor="staff-areas">Assigned service areas</label>
+                            <label htmlFor="staff-areas">Assigned service areas<RequiredMark /></label>
                             <Input id="staff-areas" required placeholder="Bengaluru South, Koramangala, HSR" value={fd.serviceAreas}
                                 onChange={(e) => setFormModal((p) => ({ ...p, data: { ...p.data, serviceAreas: e.target.value } }))} />
                             <span className="text-xs text-muted-foreground">Required, comma-separated zones or cities.</span>
@@ -581,9 +623,38 @@ export function AdminStaffPage({ role }) {
                                 <div className="sm:col-span-2"><span className="font-semibold">Qualifications:</span> {s.qualifications.join(", ") || "—"}</div>
                             </div>
 
-                            <div className="rounded-lg border border-border p-3.5">
-                                <h4 className="font-semibold">Assigned Job History</h4>
-                                <p className="mt-1 text-xs text-muted-foreground">{detailModal.data.jobHistory.reason}</p>
+                            <div className="grid gap-3 rounded-lg border border-border p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="font-semibold">Booking Performance &amp; Job History</h4>
+                                    {(() => {
+                                        const acc = s.performance?.acceptedCount ?? 0;
+                                        const rej = s.performance?.rejectedCount ?? 0;
+                                        const tot = acc + rej;
+                                        return tot > 0 ? (
+                                            <Badge variant="info" className="tabular-nums">
+                                                {Math.round((acc / tot) * 100)}% acceptance rate
+                                            </Badge>
+                                        ) : null;
+                                    })()}
+                                </div>
+                                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                                    <div className="rounded-lg border border-[#b7e2c7] bg-[#eefaf2] px-3 py-2.5 text-center">
+                                        <div className="text-xl font-bold text-[#176439] tabular-nums">{s.performance?.acceptedCount ?? 0}</div>
+                                        <div className="text-[11px] font-semibold text-[#176439]">Accepted</div>
+                                    </div>
+                                    <div className={`rounded-lg border px-3 py-2.5 text-center ${(s.performance?.rejectedCount ?? 0) > 0 ? "border-[#ebc9ce] bg-[#fff6f7]" : "border-border bg-muted/40"}`}>
+                                        <div className={`text-xl font-bold tabular-nums ${(s.performance?.rejectedCount ?? 0) > 0 ? "text-destructive" : "text-foreground"}`}>{s.performance?.rejectedCount ?? 0}</div>
+                                        <div className="text-[11px] font-semibold text-muted-foreground">Rejected</div>
+                                    </div>
+                                    <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-center">
+                                        <div className="text-xl font-bold text-primary tabular-nums">{s.performance?.completedCount ?? 0}</div>
+                                        <div className="text-[11px] font-semibold text-muted-foreground">Completed</div>
+                                    </div>
+                                    <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-center">
+                                        <div className="text-xl font-bold tabular-nums">{s.performance?.pendingCount ?? 0}</div>
+                                        <div className="text-[11px] font-semibold text-muted-foreground">Pending Offer</div>
+                                    </div>
+                                </div>
                             </div>
 
                             <div>
@@ -601,6 +672,153 @@ export function AdminStaffPage({ role }) {
                                     </ul>
                                 )}
                             </div>
+                        </div>
+                    );
+                })()}
+            </Modal>
+
+            {/* Inspector Performance Modal */}
+            <Modal open={perfModal.open} onOpenChange={(open) => setPerfModal((p) => ({ ...p, open }))}
+                title="Inspector Performance"
+                description="Bookings accepted, rejected, and completed reports across all inspectors."
+                size="max-w-3xl">
+                {perfModal.loading ? <Loading label="Loading inspector performance…" /> : perfModal.rows.length === 0 ? (
+                    <EmptyState icon={BarChart3} title="No inspectors registered yet" description="Invite inspectors to view performance counts." />
+                ) : (() => {
+                    const q = perfFilters.q.trim().toLowerCase();
+                    const filteredRows = perfModal.rows
+                        .filter((row) => {
+                            if (q && ![row.name, row.employeeId, row.email].some((v) => String(v || "").toLowerCase().includes(q))) {
+                                return false;
+                            }
+                            if (perfFilters.availability && row.availabilityStatus !== perfFilters.availability) return false;
+                            if (perfFilters.activity === "accepted" && row.acceptedCount === 0) return false;
+                            if (perfFilters.activity === "rejected" && row.rejectedCount === 0) return false;
+                            return true;
+                        })
+                        .sort((a, b) => {
+                            if (perfFilters.sortBy === "rejected") return (b.rejectedCount - a.rejectedCount) || (b.acceptedCount - a.acceptedCount);
+                            if (perfFilters.sortBy === "name") return a.name.localeCompare(b.name);
+                            return (b.acceptedCount - a.acceptedCount) || (b.rejectedCount - a.rejectedCount) || a.name.localeCompare(b.name);
+                        });
+                    const hasActiveFilter = Boolean(perfFilters.q || perfFilters.availability || perfFilters.activity);
+                    return (
+                        <div className="grid gap-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap gap-2">
+                                    <Badge variant="success" className="tabular-nums">
+                                        Total Accepted: {filteredRows.reduce((sum, r) => sum + r.acceptedCount, 0)}
+                                    </Badge>
+                                    <Badge variant="danger" className="tabular-nums">
+                                        Total Rejected: {filteredRows.reduce((sum, r) => sum + r.rejectedCount, 0)}
+                                    </Badge>
+                                    <Badge variant="info" className="tabular-nums">
+                                        Completed Reports: {filteredRows.reduce((sum, r) => sum + r.completedCount, 0)}
+                                    </Badge>
+                                </div>
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                    Showing {filteredRows.length} of {perfModal.rows.length} inspector(s)
+                                </span>
+                            </div>
+
+                            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                                <div className="relative sm:col-span-2 lg:col-span-1">
+                                    <Search size={15} className="pointer-events-none absolute left-3 top-3 text-muted-foreground" />
+                                    <Input
+                                        aria-label="Search inspector performance"
+                                        className="pl-8 text-xs"
+                                        placeholder="Name, ID, or email…"
+                                        value={perfFilters.q}
+                                        onChange={(e) => setPerfFilters((p) => ({ ...p, q: e.target.value }))}
+                                    />
+                                </div>
+                                <Select
+                                    aria-label="Filter performance by availability"
+                                    className="text-xs"
+                                    value={perfFilters.availability}
+                                    onChange={(e) => setPerfFilters((p) => ({ ...p, availability: e.target.value }))}
+                                >
+                                    <option value="">All availability</option>
+                                    <option value="available">Available</option>
+                                    <option value="busy">Busy</option>
+                                    <option value="offline">Offline</option>
+                                    <option value="on_leave">On leave</option>
+                                </Select>
+                                <Select
+                                    aria-label="Filter performance by activity"
+                                    className="text-xs"
+                                    value={perfFilters.activity}
+                                    onChange={(e) => setPerfFilters((p) => ({ ...p, activity: e.target.value }))}
+                                >
+                                    <option value="">All activity</option>
+                                    <option value="accepted">With accepted bookings</option>
+                                    <option value="rejected">With rejected bookings</option>
+                                </Select>
+                                <Select
+                                    aria-label="Sort performance rows"
+                                    className="text-xs"
+                                    value={perfFilters.sortBy}
+                                    onChange={(e) => setPerfFilters((p) => ({ ...p, sortBy: e.target.value }))}
+                                >
+                                    <option value="accepted">Sort: Most accepted</option>
+                                    <option value="rejected">Sort: Most rejected</option>
+                                    <option value="name">Sort: Name (A–Z)</option>
+                                </Select>
+                            </div>
+
+                            {filteredRows.length === 0 ? (
+                                <EmptyState
+                                    icon={Search}
+                                    title="No inspectors match these filters"
+                                    description="Try clearing or adjusting your search query or filter options."
+                                    action={hasActiveFilter ? (
+                                        <Button type="button" variant="outline" onClick={() => setPerfFilters({ q: "", availability: "", activity: "", sortBy: "accepted" })}>
+                                            Clear performance filters
+                                        </Button>
+                                    ) : null}
+                                />
+                            ) : (
+                                <div className="overflow-x-auto rounded-lg border border-border">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="border-b border-border bg-muted/60 text-xs uppercase text-muted-foreground">
+                                            <tr>
+                                                <th className="px-4 py-2.5">Inspector</th>
+                                                <th className="px-4 py-2.5 text-center">Accepted</th>
+                                                <th className="px-4 py-2.5 text-center">Rejected</th>
+                                                <th className="px-4 py-2.5 text-center">Completed</th>
+                                                <th className="px-4 py-2.5 text-right">Availability</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border">
+                                            {filteredRows.map((row) => {
+                                                const [availVar, availLabel] = AVAILABILITY_BADGE[row.availabilityStatus] || ["neutral", row.availabilityStatus];
+                                                const decided = row.acceptedCount + row.rejectedCount;
+                                                const rate = decided > 0 ? Math.round((row.acceptedCount / decided) * 100) : null;
+                                                return (
+                                                    <tr key={row.id} className="hover:bg-muted/30">
+                                                        <td className="px-4 py-3">
+                                                            <div className="flex flex-wrap items-center gap-2 font-semibold">
+                                                                <span>{row.name}</span>
+                                                                {row.employeeId && <Badge variant="info">{row.employeeId}</Badge>}
+                                                            </div>
+                                                            <div className="text-xs text-muted-foreground">{row.email}</div>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center">
+                                                            <Badge variant="success" className="tabular-nums text-xs">{row.acceptedCount} accepted</Badge>
+                                                            {rate !== null && <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">{rate}%</div>}
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center">
+                                                            <Badge variant={row.rejectedCount > 0 ? "danger" : "neutral"} className="tabular-nums text-xs">{row.rejectedCount} rejected</Badge>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center font-semibold tabular-nums">{row.completedCount}</td>
+                                                        <td className="px-4 py-3 text-right"><Badge variant={availVar}>{availLabel}</Badge></td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
                         </div>
                     );
                 })()}

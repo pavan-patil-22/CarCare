@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FolderTree, Package, Plus, Power, Search, Trash2 } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import {
-    Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea
+    Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark, Select, Textarea
 } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { ConfirmActionModal, formatCurrency, parseCommaList, VEHICLE_CATEGORY_OPTIONS } from "./constants";
@@ -13,8 +13,9 @@ const EMPTY_PACKAGE = {
     categoryId: "",
     summary: "",
     description: "",
-    vehicleCategories: ["hatchback", "sedan", "suv"],
-    basePrice: 1499,
+    vehicleCategories: ["sedan"],
+    discountType: "percent",
+    discountValue: 0,
     currency: "INR",
     estimatedDurationMinutes: 90,
     requiresInspection: true,
@@ -126,8 +127,9 @@ export function AdminPackagesPage() {
             categoryId: pkg.categoryId,
             summary: pkg.summary || "",
             description: pkg.description,
-            vehicleCategories: pkg.vehicleCategories || [],
-            basePrice: pkg.basePrice,
+            vehicleCategories: pkg.vehicleCategories?.length ? [pkg.vehicleCategories[0]] : ["sedan"],
+            discountType: pkg.discountType || "percent",
+            discountValue: pkg.discountValue ?? 0,
             currency: pkg.currency || "INR",
             estimatedDurationMinutes: pkg.estimatedDurationMinutes,
             requiresInspection: pkg.requiresInspection,
@@ -147,16 +149,9 @@ export function AdminPackagesPage() {
         }
     });
 
-    const togglePkgVehicle = (value) => {
-        setPkgModal((p) => {
-            const list = p.data.vehicleCategories;
-            const next = list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
-            return { ...p, data: { ...p.data, vehicleCategories: next } };
-        });
+    const selectPkgVehicle = (value) => {
+        setPkgModal((p) => ({ ...p, data: { ...p.data, vehicleCategories: [value] } }));
     };
-
-    const computeItemsTotal = (list = []) =>
-        Number(list.reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 1), 0).toFixed(2));
 
     const toggleCatalogItem = (catalogItem) => {
         setPkgModal((p) => {
@@ -171,13 +166,11 @@ export function AdminPackagesPage() {
                     unitPrice: Number(catalogItem.unitPrice ?? 0),
                     quantity: 1
                 }];
-            const nextTotal = computeItemsTotal(nextItems);
             return {
                 ...p,
                 data: {
                     ...p.data,
-                    includedItems: nextItems,
-                    basePrice: nextItems.length > 0 ? nextTotal : EMPTY_PACKAGE.basePrice
+                    includedItems: nextItems
                 }
             };
         });
@@ -193,8 +186,7 @@ export function AdminPackagesPage() {
                 ...p,
                 data: {
                     ...p.data,
-                    includedItems: nextItems,
-                    basePrice: computeItemsTotal(nextItems)
+                    includedItems: nextItems
                 }
             };
         });
@@ -210,7 +202,9 @@ export function AdminPackagesPage() {
             summary: d.summary,
             description: d.description,
             vehicleCategories: d.vehicleCategories,
-            basePrice: Number(d.basePrice),
+            basePrice: 0,
+            discountType: d.discountType || "percent",
+            discountValue: Number(d.discountValue) || 0,
             currency: d.currency,
             estimatedDurationMinutes: Number(d.estimatedDurationMinutes),
             requiresInspection: Boolean(d.requiresInspection),
@@ -363,7 +357,14 @@ export function AdminPackagesPage() {
                                         </div>
                                         <p className="text-sm text-muted-foreground">{pkg.summary || pkg.description}</p>
                                         <div className="flex flex-wrap gap-3 pt-1 text-xs font-medium">
-                                            <span>{formatCurrency(pkg.basePrice, pkg.currency)}</span>
+                                            <span>{pkg.includedItems?.length > 0 ? "Car-wise pricing" : formatCurrency(pkg.basePrice, pkg.currency)}</span>
+                                            {pkg.discountValue > 0 && (
+                                                <Badge variant="success">
+                                                    {pkg.discountType === "fixed"
+                                                        ? `${formatCurrency(pkg.discountValue, pkg.currency)} off package`
+                                                        : `${pkg.discountValue}% package discount`}
+                                                </Badge>
+                                            )}
                                             <span>{pkg.estimatedDurationMinutes} mins</span>
                                             <span>{pkg.requiresInspection ? "Inspection required" : "Direct service"}</span>
                                             {pkg.warrantyDays > 0 && <span>{pkg.warrantyDays}-day warranty</span>}
@@ -377,7 +378,7 @@ export function AdminPackagesPage() {
                                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                                         <span className="text-xs text-muted-foreground">
                                             {pkg.includedChecklist.length} checklist item(s)
-                                            {pkg.includedItems?.length > 0 ? ` · ${pkg.includedItems.length} catalog item(s) (${formatCurrency(pkg.calculatedItemsTotal, pkg.currency)} value)` : ""}
+                                            {pkg.includedItems?.length > 0 ? ` · ${pkg.includedItems.length} included part/service item(s)` : ""}
                                         </span>
                                         <div className="flex flex-wrap gap-1.5">
                                             <Button type="button" variant="outline" className="min-h-9 px-3 text-xs" onClick={() => openEditPackage(pkg)}>Edit</Button>
@@ -405,7 +406,7 @@ export function AdminPackagesPage() {
                 title={catModal.id ? "Edit Service Category" : "Create Service Category"} size="max-w-md">
                 <form className="grid gap-4" onSubmit={saveCategory}>
                     <div className="field">
-                        <label htmlFor="cat-name">Category name</label>
+                        <label htmlFor="cat-name">Category name<RequiredMark /></label>
                         <Input id="cat-name" required minLength={2} maxLength={80} value={cd.name}
                             onChange={(e) => setCatModal((p) => ({ ...p, data: { ...p.data, name: e.target.value } }))} />
                     </div>
@@ -439,12 +440,12 @@ export function AdminPackagesPage() {
                 <form className="grid gap-4" onSubmit={savePackage}>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
-                            <label htmlFor="pkg-name">Package name</label>
+                            <label htmlFor="pkg-name">Package name<RequiredMark /></label>
                             <Input id="pkg-name" required minLength={3} maxLength={120} value={pd.name}
                                 onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, name: e.target.value } }))} />
                         </div>
                         <div className="field">
-                            <label htmlFor="pkg-cat">Category</label>
+                            <label htmlFor="pkg-cat">Category<RequiredMark /></label>
                             <Select id="pkg-cat" required value={pd.categoryId}
                                 onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, categoryId: e.target.value } }))}>
                                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -458,7 +459,7 @@ export function AdminPackagesPage() {
                             onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, summary: e.target.value } }))} />
                     </div>
                     <div className="field">
-                        <label htmlFor="pkg-desc">Detailed description</label>
+                        <label htmlFor="pkg-desc">Detailed description<RequiredMark /></label>
                         <Textarea id="pkg-desc" required minLength={10} maxLength={2000} value={pd.description}
                             onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, description: e.target.value } }))} />
                     </div>
@@ -466,9 +467,9 @@ export function AdminPackagesPage() {
                     <div className="grid gap-2.5 rounded-lg border border-border bg-muted/30 p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <span className="text-sm font-semibold">Select Parts &amp; Services from Catalog (optional)</span>
+                                <span className="text-sm font-semibold">Included Parts &amp; Services</span>
                                 <p className="text-xs text-muted-foreground">
-                                    Select items added in Parts &amp; Prices to calculate total package value automatically.
+                                    Select the parts &amp; services included in this package. Final package price is calculated automatically from each customer&rsquo;s selected car.
                                 </p>
                             </div>
                             <Input
@@ -498,7 +499,7 @@ export function AdminPackagesPage() {
                                                     />
                                                     <span className="truncate font-medium">{catItem.name}</span>
                                                     <span className="shrink-0 text-muted-foreground">
-                                                        ({catItem.itemType}) {formatCurrency(catItem.unitPrice, catItem.currency)}
+                                                        ({catItem.itemType})
                                                     </span>
                                                 </label>
                                                 {selected && (
@@ -517,32 +518,23 @@ export function AdminPackagesPage() {
                                     })}
                             </div>
                         )}
-                        {pd.includedItems?.length > 0 && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#eef4fd] px-3 py-2 text-xs">
-                                <span>
-                                    Calculated Items Total: <strong>{formatCurrency(computeItemsTotal(pd.includedItems), pd.currency)}</strong>
-                                    {" "}— You can adjust Base Price below higher or lower without changing individual item prices.
-                                </span>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="min-h-7 px-2.5 text-xs bg-white"
-                                    onClick={() => setPkgModal((p) => ({
-                                        ...p,
-                                        data: { ...p.data, basePrice: computeItemsTotal(p.data.includedItems) }
-                                    }))}
-                                >
-                                    Reset to Items Total
-                                </Button>
-                            </div>
-                        )}
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-4">
                         <div className="field">
-                            <label htmlFor="pkg-price">Base price</label>
-                            <Input id="pkg-price" type="number" min={0} step="0.01" required value={pd.basePrice}
-                                onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, basePrice: e.target.value } }))} />
+                            <label htmlFor="pkg-discount">Package discount (optional)</label>
+                            <Input id="pkg-discount" type="number" min={0} max={pd.discountType === "percent" ? 100 : 10000000} step="0.01"
+                                value={pd.discountValue}
+                                onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, discountValue: e.target.value } }))} />
+                            <span className="text-[11px] text-muted-foreground">Package only (not extra inspector parts).</span>
+                        </div>
+                        <div className="field">
+                            <label htmlFor="pkg-discount-type">Discount type</label>
+                            <Select id="pkg-discount-type" value={pd.discountType}
+                                onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, discountType: e.target.value } }))}>
+                                <option value="percent">Percentage (%)</option>
+                                <option value="fixed">Flat amount ({pd.currency})</option>
+                            </Select>
                         </div>
                         <div className="field">
                             <label htmlFor="pkg-currency">Currency</label>
@@ -553,18 +545,18 @@ export function AdminPackagesPage() {
                             </Select>
                         </div>
                         <div className="field">
-                            <label htmlFor="pkg-duration">Duration (mins)</label>
+                            <label htmlFor="pkg-duration">Duration (mins)<RequiredMark /></label>
                             <Input id="pkg-duration" type="number" min={15} max={1440} required value={pd.estimatedDurationMinutes}
                                 onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, estimatedDurationMinutes: e.target.value } }))} />
                         </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-3">
                         <div className="field">
                             <label htmlFor="pkg-warranty">Warranty (days)</label>
                             <Input id="pkg-warranty" type="number" min={0} max={3650} value={pd.warrantyDays}
                                 onChange={(e) => setPkgModal((p) => ({ ...p, data: { ...p.data, warrantyDays: e.target.value } }))} />
                         </div>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
                             <label htmlFor="pkg-km">Recommended interval (km, optional)</label>
                             <Input id="pkg-km" type="number" min={0} value={pd.recommendedIntervalKm}
@@ -577,19 +569,29 @@ export function AdminPackagesPage() {
                         </div>
                     </div>
 
-                    <div className="grid gap-2">
-                        <span className="text-sm font-semibold">Supported vehicle categories</span>
+                    <fieldset className="grid gap-2">
+                        <legend className="text-sm font-semibold">Car type (select one)<RequiredMark /></legend>
                         <div className="flex flex-wrap gap-2">
-                            {VEHICLE_CATEGORY_OPTIONS.map(([val, label]) => (
-                                <label key={val} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium cursor-pointer">
-                                    <input type="checkbox" className="accent-primary"
-                                        checked={pd.vehicleCategories.includes(val)}
-                                        onChange={() => togglePkgVehicle(val)} />
-                                    {label}
-                                </label>
-                            ))}
+                            {VEHICLE_CATEGORY_OPTIONS.map(([val, label]) => {
+                                const isChecked = pd.vehicleCategories[0] === val;
+                                return (
+                                    <label
+                                        key={val}
+                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${isChecked ? "border-primary bg-[#f2f6ff] text-primary" : "border-border bg-muted/40"}`}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="pkgVehicleCategory"
+                                            className="accent-primary"
+                                            checked={isChecked}
+                                            onChange={() => selectPkgVehicle(val)}
+                                        />
+                                        {label}
+                                    </label>
+                                );
+                            })}
                         </div>
-                    </div>
+                    </fieldset>
 
                     <div className="field">
                         <label htmlFor="pkg-checklist">Included inspection / service checklist items</label>

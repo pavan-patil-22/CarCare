@@ -1,74 +1,139 @@
-import { useState } from "react";
-import { CarFront, Check } from "lucide-react";
-import { Badge, Button, Card } from "@/components/ui/primitives";
+import { useMemo, useState } from "react";
+import { CarFront, Check, Search } from "lucide-react";
+import { Badge, Button, Card, Input, RequiredMark } from "@/components/ui/primitives";
 
 const selectionStyle = (active) => active
-    ? "border-primary bg-[#eef4fd] text-primary shadow-sm"
+    ? "border-primary bg-[#eef4fd] text-primary shadow-sm ring-1 ring-primary/30"
     : "border-border bg-card hover:border-primary/40 hover:bg-muted/40";
 
-export function PublicCarSelector({ makes, models, selectedModel, onSelectModel }) {
-    const [activeMakeId, setActiveMakeId] = useState("");
-    const activeMake = makes.find((make) => make.id === activeMakeId);
-    const visibleModels = models.filter((model) => model.makeId === activeMakeId);
+export function CarCatalogSelector({
+    makes = [],
+    models = [],
+    selectedMakeId,
+    selectedModelId,
+    onSelectMake,
+    onSelectModel,
+    required = false,
+    columnsClass = "grid-cols-2 sm:grid-cols-4 md:grid-cols-6",
+    modelColumnsClass = "grid-cols-2 sm:grid-cols-3 md:grid-cols-5"
+}) {
+    const [internalMakeId, setInternalMakeId] = useState("");
+    const [query, setQuery] = useState("");
 
-    const chooseMake = (make) => {
-        setActiveMakeId(make.id);
-        onSelectModel(null);
+    const activeMakeId = selectedMakeId !== undefined ? selectedMakeId : internalMakeId;
+    const activeMake = makes.find((make) => make.id === activeMakeId) || null;
+    const selectedModel = models.find((model) => model.id === selectedModelId) || null;
+
+    const search = query.trim().toLowerCase();
+    const visibleMakes = useMemo(() => {
+        if (!search) return makes;
+        return makes.filter((make) => {
+            if (make.name.toLowerCase().includes(search)) return true;
+            return models.some((m) => m.makeId === make.id && m.name.toLowerCase().includes(search));
+        });
+    }, [makes, models, search]);
+
+    const visibleModels = useMemo(() => {
+        if (!activeMakeId) return [];
+        return models.filter((model) => (
+            model.makeId === activeMakeId &&
+            (!search || model.name.toLowerCase().includes(search) || activeMake?.name.toLowerCase().includes(search))
+        ));
+    }, [models, activeMakeId, activeMake, search]);
+
+    const handleChooseMake = (make) => {
+        if (selectedMakeId === undefined) setInternalMakeId(make.id);
+        onSelectMake?.(make);
+        if (!onSelectMake) onSelectModel?.(null);
+    };
+
+    const handleChooseModel = (model) => {
+        onSelectModel?.(model);
     };
 
     return (
-        <Card className="grid gap-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h2 className="text-lg font-semibold">Select your vehicle</h2>
-                    <p className="text-sm text-muted-foreground">Choose a car company and model to see compatible service packages.</p>
+        <div className="grid gap-4">
+            {makes.length > 0 && (
+                <div className="relative">
+                    <Search size={15} className="pointer-events-none absolute left-3 top-3 text-muted-foreground" aria-hidden="true" />
+                    <Input
+                        type="search"
+                        aria-label="Search car brand or model"
+                        className="min-h-9 pl-9 text-xs"
+                        placeholder="Search car company or model…"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                    />
                 </div>
-                {selectedModel && (
-                    <Button type="button" variant="outline" className="min-h-9 px-3 text-xs" onClick={() => onSelectModel(null)}>
-                        Clear car selection
-                    </Button>
-                )}
-            </div>
+            )}
 
-            {makes.length ? (
+            {visibleMakes.length ? (
                 <div className="grid gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Car company</span>
-                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-6">
-                        {makes.map((make) => {
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Select Brand (Company){required && <RequiredMark />}
+                    </span>
+                    <div className={`grid gap-2.5 ${columnsClass}`}>
+                        {visibleMakes.map((make) => {
                             const active = activeMakeId === make.id;
                             return (
-                                <button key={make.id} type="button" aria-pressed={active} onClick={() => chooseMake(make)}
-                                    className={`relative flex flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-colors ${selectionStyle(active)}`}>
-                                    {active && <span className="absolute right-2 top-2 rounded-full bg-primary p-0.5 text-white"><Check size={11} aria-hidden="true" /></span>}
-                                    {make.logoUrl
-                                        ? <img src={make.logoUrl} alt="" className="h-10 w-16 object-contain" />
-                                        : <CarFront size={24} className="text-muted-foreground" aria-hidden="true" />}
+                                <button
+                                    key={make.id}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => handleChooseMake(make)}
+                                    className={`relative flex flex-col items-center justify-center gap-2 rounded-xl border p-3 text-center transition-all ${selectionStyle(active)}`}
+                                >
+                                    {active && (
+                                        <span className="absolute right-1.5 top-1.5 rounded-full bg-primary p-0.5 text-white">
+                                            <Check size={11} aria-hidden="true" />
+                                        </span>
+                                    )}
+                                    <div className="flex h-11 w-16 items-center justify-center rounded-lg border border-border/60 bg-white p-1">
+                                        {make.logoUrl
+                                            ? <img src={make.logoUrl} alt="" className="h-full w-full object-contain" />
+                                            : <CarFront size={22} className="text-muted-foreground" aria-hidden="true" />}
+                                    </div>
                                     <span className="text-xs font-semibold leading-tight">{make.name}</span>
                                 </button>
                             );
                         })}
                     </div>
                 </div>
-            ) : <p className="text-sm text-muted-foreground">Browse all service packages while the vehicle catalog is being updated.</p>}
+            ) : makes.length > 0 ? (
+                <p className="text-xs text-muted-foreground">No car companies or models match &ldquo;{query}&rdquo;.</p>
+            ) : (
+                <p className="text-sm text-muted-foreground">Browse all service packages while the vehicle catalog is being updated.</p>
+            )}
 
             {activeMake && (
                 <div className="grid gap-2.5 border-t border-border pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Car model ({activeMake.name})</span>
-                        <span className="text-xs text-muted-foreground">{visibleModels.length} models</span>
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                            Select Model ({activeMake.name}){required && <RequiredMark />}
+                        </span>
+                        <span className="text-xs text-muted-foreground">{visibleModels.length} model(s)</span>
                     </div>
                     {visibleModels.length ? (
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+                        <div className={`grid gap-2.5 ${modelColumnsClass}`}>
                             {visibleModels.map((model) => {
                                 const selected = selectedModel?.id === model.id;
                                 return (
-                                    <button key={model.id} type="button" aria-pressed={selected} onClick={() => onSelectModel(model)}
-                                        className={`relative flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-colors ${selectionStyle(selected)}`}>
-                                        {selected && <span className="absolute right-2 top-2 rounded-full bg-primary p-0.5 text-white"><Check size={12} aria-hidden="true" /></span>}
-                                        <div className="flex h-20 w-full items-center justify-center overflow-hidden rounded-lg bg-muted/25 p-1.5">
+                                    <button
+                                        key={model.id}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        onClick={() => handleChooseModel(model)}
+                                        className={`relative flex flex-col items-center gap-2 rounded-xl border p-2.5 text-center transition-all ${selectionStyle(selected)}`}
+                                    >
+                                        {selected && (
+                                            <span className="absolute right-1.5 top-1.5 rounded-full bg-primary p-0.5 text-white">
+                                                <Check size={12} aria-hidden="true" />
+                                            </span>
+                                        )}
+                                        <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-white p-1 border border-border/60">
                                             {model.imageUrl
                                                 ? <img src={model.imageUrl} alt="" className="h-full w-full object-contain" />
-                                                : <CarFront size={30} className="text-muted-foreground" aria-hidden="true" />}
+                                                : <CarFront size={28} className="text-muted-foreground" aria-hidden="true" />}
                                         </div>
                                         <span className="text-xs font-semibold leading-tight">{model.name}</span>
                                         <Badge variant="neutral" className="text-[10px] uppercase">{model.vehicleCategory}</Badge>
@@ -76,17 +141,61 @@ export function PublicCarSelector({ makes, models, selectedModel, onSelectModel 
                                 );
                             })}
                         </div>
-                    ) : <p className="text-sm text-muted-foreground">This company has no published models yet.</p>}
+                    ) : <p className="text-sm text-muted-foreground">No matching models published for {activeMake.name}.</p>}
                 </div>
             )}
 
             {selectedModel && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted p-3 text-sm">
-                    <span className="font-medium">{activeMake?.name} {selectedModel.name}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs sm:text-sm">
+                    <div className="flex items-center gap-2.5 font-medium">
+                        {activeMake?.logoUrl && (
+                            <img src={activeMake.logoUrl} alt="" className="h-6 w-8 rounded bg-white p-0.5 object-contain border border-border" />
+                        )}
+                        <span>{activeMake?.name} {selectedModel.name}</span>
+                    </div>
                     <Badge variant="info">Selected car</Badge>
                 </div>
             )}
-        </Card>
+        </div>
     );
 }
 
+export function PublicCarSelector({ makes, models, selectedModel, onSelectModel }) {
+    const [activeMakeId, setActiveMakeId] = useState("");
+
+    return (
+        <Card className="grid gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 className="text-lg font-semibold">Select your vehicle</h2>
+                    <p className="text-sm text-muted-foreground">Choose your car brand and model to unlock exact car-wise package pricing.</p>
+                </div>
+                {selectedModel && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-9 px-3 text-xs"
+                        onClick={() => {
+                            setActiveMakeId("");
+                            onSelectModel(null);
+                        }}
+                    >
+                        Clear car selection
+                    </Button>
+                )}
+            </div>
+
+            <CarCatalogSelector
+                makes={makes}
+                models={models}
+                selectedMakeId={activeMakeId}
+                selectedModelId={selectedModel?.id || ""}
+                onSelectMake={(make) => {
+                    setActiveMakeId(make.id);
+                    onSelectModel(null);
+                }}
+                onSelectModel={(model) => onSelectModel(model)}
+            />
+        </Card>
+    );
+}

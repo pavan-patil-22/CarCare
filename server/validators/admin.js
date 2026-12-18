@@ -127,7 +127,9 @@ export const servicePackageSchema = z.strictObject({
     summary: z.string().trim().max(240).optional().default(""),
     description: trimmedString(10, 2000),
     vehicleCategories: z.array(z.enum(VEHICLE_CATEGORIES)).min(1).max(VEHICLE_CATEGORIES.length),
-    basePrice: z.coerce.number().min(0).max(10_000_000),
+    basePrice: z.coerce.number().min(0).max(10_000_000).optional().default(0),
+    discountType: z.enum(["percent", "fixed"]).optional().default("percent"),
+    discountValue: z.coerce.number().min(0).max(10_000_000).optional().default(0),
     currency: z.enum(CURRENCIES).default("INR"),
     estimatedDurationMinutes: z.coerce.number().int().min(15).max(1440),
     requiresInspection: z.boolean().default(true),
@@ -145,6 +147,10 @@ export const servicePackageSchema = z.strictObject({
 
 export const packageStatusSchema = z.strictObject({
     isActive: z.boolean()
+});
+
+export const reassignTechnicianSchema = z.strictObject({
+    technicianId: z.string().regex(/^[a-f\d]{24}$/i)
 });
 
 export const staffRoleParam = (role) => STAFF_ROLES.includes(role);

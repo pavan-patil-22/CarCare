@@ -4,9 +4,10 @@ import "leaflet/dist/leaflet.css";
 import { ExternalLink, LocateFixed, MapPin, Navigation, Search } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
 
-const DEFAULT_CENTER = [12.9716, 77.5946];
+// Start near the Mumbai workshop on the contact page without selecting a location.
+const DEFAULT_CENTER = [19.1175, 72.8837];
 
-const isValidCoord = (lat, lng) => (
+export const isValidCoord = (lat, lng) => (
     typeof lat === "number" &&
     typeof lng === "number" &&
     Number.isFinite(lat) &&
@@ -16,6 +17,43 @@ const isValidCoord = (lat, lng) => (
     lng >= -180 &&
     lng <= 180
 );
+
+// Trace the same great-circle distance as the booking check. The shared ring
+// leaves a hole in the outer tint, so the two fills never overlap.
+const drawCoverage = (map, lat, lng, radiusKm) => {
+    const rad = Math.PI / 180;
+    const distance = radiusKm / (L.CRS.Earth.R / 1000);
+    const sinLat = Math.sin(lat * rad);
+    const cosLat = Math.cos(lat * rad);
+    const sinD = Math.sin(distance);
+    const cosD = Math.cos(distance);
+    const ring = Array.from({ length: 180 }, (_, i) => {
+        const bearing = i * 2 * rad;
+        const sinY = sinLat * cosD + cosLat * sinD * Math.cos(bearing);
+        const y = Math.asin(Math.max(-1, Math.min(1, sinY)));
+        const x = Math.atan2(Math.sin(bearing) * sinD * cosLat, cosD - sinLat * Math.sin(y));
+        return [y / rad, lng + x / rad];
+    });
+    const world = [[-90, -540], [-90, 540], [90, 540], [90, -540]];
+    const options = { interactive: false, smoothFactor: 0 };
+    const global = distance >= Math.PI;
+    const outside = global ? null : L.polygon([world, ring], {
+        ...options, stroke: false, fillColor: "#ef4444", fillOpacity: 0.16, fillRule: "evenodd", className: "coverage-outside"
+    }).addTo(map);
+    const area = L.polygon(global ? world : ring, {
+        ...options, color: "#047857", weight: 2.5, fillColor: "#10b981", fillOpacity: 0.2,
+        className: "coverage-area"
+    }).addTo(map);
+    const fit = () => map.fitBounds(global ? [[-85, lng - 180], [85, lng + 180]] : area.getBounds(),
+        { padding: [24, 24], maxZoom: 18, animate: false });
+    fit();
+    map.on("resize", fit);
+    return () => {
+        map.off("resize", fit);
+        area.remove();
+        outside?.remove();
+    };
+};
 
 const formatStraightLineDistance = (meters) => {
     if (typeof meters !== "number" || !Number.isFinite(meters)) return "";
@@ -36,13 +74,13 @@ export const buildGoogleMapsLinks = ({ lat, lng, originLat = null, originLng = n
 
 const makePinIcon = (color, label) =>
     L.divIcon({
-        className: "carcare-map-pin",
+        className: "carsarthi-map-pin",
         html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
             <span style="background:${color};color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);">${label}</span>
             <span style="width:12px;height:12px;border-radius:999px;background:${color};border:2px solid #fff;margin-top:2px;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></span>
         </div>`,
         iconSize: [0, 0],
-        iconAnchor: [0, 0]
+        iconAnchor: [0, -6]
     });
 
 export function LocationPickerMap({
@@ -53,18 +91,23 @@ export function LocationPickerMap({
     primaryLabel = "Service location",
     secondaryLocation = null,
     secondaryLabel = "Inspector",
-    showGoogleDirections = false
+    showGoogleDirections = false,
+    coverageRadiusKm,
+    onLookupChange
 }) {
     const containerRef = useRef(null);
     const mapRef = useRef(null);
     const primaryMarkerRef = useRef(null);
     const secondaryMarkerRef = useRef(null);
     const lineRef = useRef(null);
-    const selectionRef = useRef({ value, onChange });
+    const selectionRef = useRef(null);
+    const lookupId = useRef(0);
 
     const [searchText, setSearchText] = useState("");
-    const [searching, setSearching] = useState(false);
+    const [lookup, setLookup] = useState("");
+    const [locationError, setLocationError] = useState("");
 
+    const coverageMode = coverageRadiusKm !== undefined;
     const hasValidPrimary = isValidCoord(value?.lat, value?.lng);
     const lat = hasValidPrimary ? value.lat : DEFAULT_CENTER[0];
     const lng = hasValidPrimary ? value.lng : DEFAULT_CENTER[1];
@@ -79,16 +122,25 @@ export function LocationPickerMap({
         ? buildGoogleMapsLinks({ lat, lng, originLat: secLat, originLng: secLng })
         : null;
 
-    useEffect(() => {
-        selectionRef.current = { value, onChange };
-    }, [value, onChange]);
+    const selectLocation = (changes) => {
+        // A pin placed manually takes precedence over a pending GPS or search result.
+        lookupId.current++;
+        setLookup("");
+        setLocationError("");
+        onChange?.({ ...value, ...changes });
+    };
+
+    useEffect(() => { selectionRef.current = selectLocation; });
+    useEffect(() => { onLookupChange?.(Boolean(lookup)); }, [lookup, onLookupChange]);
+    useEffect(() => () => onLookupChange?.(false), [onLookupChange]);
 
     useEffect(() => {
         if (!containerRef.current || mapRef.current) return;
-        const map = L.map(containerRef.current, { zoomControl: true }).setView([lat, lng], 13);
+        const map = L.map(containerRef.current, { zoomSnap: coverageMode ? 0.25 : 1 }).setView([lat, lng], 13);
+        if (coverageMode) L.control.scale({ imperial: false, maxWidth: 72, position: "topleft" }).addTo(map);
 
         L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
-            attribution: "&copy; OpenStreetMap contributors",
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
             maxZoom: 18
         }).addTo(map);
 
@@ -98,31 +150,27 @@ export function LocationPickerMap({
 
         const marker = L.marker([lat, lng], {
             draggable: !readOnly,
-            icon: makePinIcon("#2157ad", primaryLabel)
-        }).addTo(map);
+            icon: makePinIcon("#2157ad", primaryLabel),
+            title: primaryLabel
+        });
 
         if (!readOnly) {
-            const emitCoords = (nextLat, nextLng) => {
-                selectionRef.current.onChange?.({
-                    ...selectionRef.current.value,
-                    lat: Number(nextLat.toFixed(6)),
-                    lng: Number(nextLng.toFixed(6))
+            const emitCoords = (point) => {
+                const next = point.wrap();
+                selectionRef.current({
+                    lat: Number(next.lat.toFixed(6)),
+                    lng: Number(next.lng.toFixed(6))
                 });
             };
-            marker.on("dragend", () => {
-                const pos = marker.getLatLng();
-                emitCoords(pos.lat, pos.lng);
-            });
-            map.on("click", (event) => {
-                marker.setLatLng(event.latlng);
-                emitCoords(event.latlng.lat, event.latlng.lng);
-            });
+            marker.on("dragend", () => emitCoords(marker.getLatLng()));
+            map.on("click", (event) => emitCoords(event.latlng));
         }
 
         mapRef.current = map;
         primaryMarkerRef.current = marker;
 
         return () => {
+            lookupId.current++;
             window.clearTimeout(resizeTimer);
             observer.disconnect();
             map.remove();
@@ -138,7 +186,12 @@ export function LocationPickerMap({
         const map = mapRef.current;
         const marker = primaryMarkerRef.current;
         if (!map || !marker) return;
+        if (!hasValidPrimary) {
+            marker.remove();
+            return;
+        }
         marker.setLatLng([lat, lng]);
+        if (!map.hasLayer(marker)) marker.addTo(map);
 
         if (secondaryMarkerRef.current) {
             secondaryMarkerRef.current.remove();
@@ -147,6 +200,10 @@ export function LocationPickerMap({
         if (lineRef.current) {
             lineRef.current.remove();
             lineRef.current = null;
+        }
+
+        if (coverageRadiusKm > 0) {
+            return drawCoverage(map, lat, lng, coverageRadiusKm);
         }
 
         if (hasValidSecondary) {
@@ -164,52 +221,69 @@ export function LocationPickerMap({
         } else {
             map.panTo([lat, lng]);
         }
-    }, [lat, lng, hasValidSecondary, secLat, secLng, secondaryLabel]);
+    }, [lat, lng, hasValidPrimary, hasValidSecondary, secLat, secLng, secondaryLabel, coverageRadiusKm]);
 
     const searchLocation = async () => {
-        if (!searchText.trim()) return;
-        setSearching(true);
+        if (!searchText.trim() || lookup) return;
+        const id = ++lookupId.current;
+        setLookup("search");
+        setLocationError("");
         try {
             const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(searchText.trim())}`;
-            const response = await fetch(url, { headers: { accept: "application/json" } });
+            const response = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+            if (!response.ok) throw new Error();
             const items = await response.json();
-            if (Array.isArray(items) && items[0]) {
-                const nextLat = Number(Number(items[0].lat).toFixed(6));
-                const nextLng = Number(Number(items[0].lon).toFixed(6));
-                selectionRef.current.onChange?.({
-                    ...selectionRef.current.value,
-                    lat: nextLat,
-                    lng: nextLng,
-                    formattedAddress: items[0].display_name || selectionRef.current.value?.formattedAddress || ""
-                });
+            if (id !== lookupId.current) return;
+            const nextLat = Number(items[0]?.lat);
+            const nextLng = Number(items[0]?.lon);
+            if (!isValidCoord(nextLat, nextLng)) {
+                setLocationError("No place found. Try a different search or tap the map.");
+                return;
             }
+            selectionRef.current({
+                lat: Number(nextLat.toFixed(6)),
+                lng: Number(nextLng.toFixed(6)),
+                ...(items[0].display_name && { formattedAddress: items[0].display_name })
+            });
         } catch {
-            // Map search gracefully falls back to clicking/entering coordinates if offline.
+            if (id === lookupId.current) setLocationError("Search is unavailable. Tap the map to place the pin.");
         } finally {
-            setSearching(false);
+            if (id === lookupId.current) setLookup("");
         }
     };
 
     const useDeviceLocation = () => {
-        if (!navigator.geolocation) return;
+        if (!navigator.geolocation) {
+            setLocationError("Location is unavailable in this browser. Search or tap the map to place the pin.");
+            return;
+        }
+        const id = ++lookupId.current;
+        setLookup("gps");
+        setLocationError("");
         navigator.geolocation.getCurrentPosition((pos) => {
-            selectionRef.current.onChange?.({
-                ...selectionRef.current.value,
+            if (id !== lookupId.current) return;
+            selectionRef.current({
                 lat: Number(pos.coords.latitude.toFixed(6)),
                 lng: Number(pos.coords.longitude.toFixed(6))
             });
-        });
+        }, (failure) => {
+            if (id !== lookupId.current) return;
+            setLookup("");
+            setLocationError(failure.code === 1
+                ? "Location access was denied. Search or tap the map to place the pin."
+                : "Could not get your location. Try again or tap the map to place the pin.");
+        }, { enableHighAccuracy: true, timeout: 12000 });
     };
 
     return (
-        <div className="grid gap-2.5">
+        <div className="grid min-w-0 gap-2.5">
             {!readOnly && (
                 <div className="flex flex-wrap gap-2">
-                    <div className="relative flex-1 min-w-52">
+                    <div className="relative min-w-0 basis-full grow sm:basis-52">
                         <Search size={15} className="pointer-events-none absolute left-3 top-3.5 text-muted-foreground" />
                         <Input
                             className="pl-9"
-                            placeholder="Search area or street on OpenStreetMap…"
+                            placeholder="Search area or street…"
                             aria-label="Search for a service location"
                             value={searchText}
                             onChange={(e) => setSearchText(e.target.value)}
@@ -221,14 +295,16 @@ export function LocationPickerMap({
                             }}
                         />
                     </div>
-                    <Button type="button" variant="outline" onClick={() => void searchLocation()} disabled={searching}>
-                        {searching ? "Searching…" : "Find on map"}
+                    <Button type="button" variant="outline" className="grow px-3 sm:grow-0" onClick={() => void searchLocation()} disabled={Boolean(lookup) || !searchText.trim()}>
+                        {lookup === "search" ? "Searching…" : "Find on map"}
                     </Button>
-                    <Button type="button" variant="outline" onClick={useDeviceLocation}>
-                        <LocateFixed size={15} /> Current GPS
+                    <Button type="button" variant="outline" className="grow px-3 sm:grow-0" onClick={useDeviceLocation} disabled={Boolean(lookup)}>
+                        <LocateFixed size={15} /> {lookup === "gps" ? "Locating…" : "Use my location"}
                     </Button>
                 </div>
             )}
+
+            {locationError && <p role="alert" className="field-error">{locationError}</p>}
 
             <div
                 ref={containerRef}
@@ -266,16 +342,16 @@ export function LocationPickerMap({
             )}
 
             {!readOnly && (
-                <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="field">
+                <div className={coverageMode ? "grid grid-cols-2 gap-2" : "grid gap-2 sm:grid-cols-2"}>
+                    <div className="field min-w-0">
                         <label htmlFor="map-lat" className="text-xs">Latitude</label>
-                        <Input id="map-lat" type="number" step="0.000001" min={-90} max={90} value={value?.lat ?? ""}
-                            onChange={(e) => onChange?.({ ...value, lat: e.target.value === "" ? null : Number(e.target.value) })} />
+                        <Input id="map-lat" type="number" step="any" min={-90} max={90} value={value?.lat ?? ""}
+                            onChange={(e) => selectLocation({ lat: e.target.value === "" ? null : Number(e.target.value) })} />
                     </div>
-                    <div className="field">
+                    <div className="field min-w-0">
                         <label htmlFor="map-lng" className="text-xs">Longitude</label>
-                        <Input id="map-lng" type="number" step="0.000001" min={-180} max={180} value={value?.lng ?? ""}
-                            onChange={(e) => onChange?.({ ...value, lng: e.target.value === "" ? null : Number(e.target.value) })} />
+                        <Input id="map-lng" type="number" step="any" min={-180} max={180} value={value?.lng ?? ""}
+                            onChange={(e) => selectLocation({ lng: e.target.value === "" ? null : Number(e.target.value) })} />
                     </div>
                 </div>
             )}

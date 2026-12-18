@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, CalendarDays, CarFront, Check, Clock3, MapPin, Package } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, CarFront, Check, Clock3, MapPin, MapPinOff, Package } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
-import { LocationPickerMap } from "@/components/LocationPickerMap";
-import { Button, Card, EmptyState, ErrorBanner, Input, Loading, Select, Textarea } from "@/components/ui/primitives";
+import { LocationPickerMap, isValidCoord } from "@/components/LocationPickerMap";
+import { Button, Card, EmptyState, ErrorBanner, Input, Loading, RequiredMark, Select, Textarea } from "@/components/ui/primitives";
 import { formatCurrency } from "@/features/admin/constants";
 import { api } from "@/lib/api";
+import { resolvePackagePricing } from "@/lib/pricing";
 import { CustomerVehiclesPage } from "./CustomerVehiclesPage";
 import { BookingPackageDetails } from "./BookingPackageDetails";
 import { formatInspectionDate, formatInspectionWindow, inspectionWindow } from "./bookingSchedule";
@@ -17,41 +18,80 @@ const bookingLocation = (address) => Object.fromEntries(
 );
 const vehicleName = (vehicle) => [vehicle.makeName, vehicle.modelName, vehicle.registrationNumber].filter(Boolean).join(" · ");
 
-function PackageOptions({ packages, selected, select, showDetails }) {
+function PackageOptions({ packages, vehicle, selected, select, showDetails }) {
     if (!packages.length) {
         return <p className="notice">No packages match this vehicle. Choose another vehicle to see its packages.</p>;
     }
 
     return (
         <fieldset className="min-w-0">
-            <legend className="mb-3 text-sm font-semibold">Service package</legend>
+            <legend className="mb-3 text-sm font-semibold">Service package {vehicle ? `for ${vehicle.makeName} ${vehicle.modelName}` : ""}<RequiredMark /></legend>
             <div className="grid gap-3 sm:grid-cols-2">
-                {packages.map((pkg) => (
-                    <div key={pkg.id} className={`min-w-0 rounded-lg border ${selected === pkg.id ? "border-primary bg-[#f2f6ff]" : "border-border"}`}>
-                        <label className="flex cursor-pointer items-start gap-3 p-4">
-                            <input type="radio" name="package" checked={selected === pkg.id} onChange={() => select(pkg.id)}
-                                className="mt-1 size-4 shrink-0 accent-primary" aria-label={pkg.name} />
-                            <span className="min-w-0">
-                                <span className="block break-words font-semibold">{pkg.name}</span>
-                                <span className="mt-1 block text-sm text-muted-foreground">{pkg.categoryName}</span>
-                                <span className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-                                    <strong>{formatCurrency(pkg.basePrice, pkg.currency)}</strong>
-                                    <span className="text-muted-foreground">{pkg.estimatedDurationMinutes} min estimated</span>
+                {packages.map((pkg) => {
+                    const pricing = resolvePackagePricing(pkg, vehicle);
+                    return (
+                        <div key={pkg.id} className={`min-w-0 rounded-lg border ${selected === pkg.id ? "border-primary bg-[#f2f6ff]" : "border-border"}`}>
+                            <label className="flex cursor-pointer items-start gap-3 p-4">
+                                <input type="radio" name="package" checked={selected === pkg.id} onChange={() => select(pkg.id)}
+                                    className="mt-1 size-4 shrink-0 accent-primary" aria-label={pkg.name} />
+                                <span className="min-w-0">
+                                    <span className="block break-words font-semibold">{pkg.name}</span>
+                                    <span className="mt-1 block text-sm text-muted-foreground">{pkg.categoryName}</span>
+                                    <span className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                                        <strong>{formatCurrency(pricing.finalPrice, pkg.currency)}</strong>
+                                        {pricing.discountAmount > 0 && (
+                                            <span className="text-xs line-through text-muted-foreground">{formatCurrency(pricing.subtotal, pkg.currency)}</span>
+                                        )}
+                                        <span className="text-muted-foreground">{pkg.estimatedDurationMinutes} min estimated</span>
+                                    </span>
                                 </span>
-                            </span>
-                        </label>
-                        <button type="button" className="text-link mx-4 mb-3 min-h-9 text-sm"
-                            aria-label={`View full package: ${pkg.name}`} onClick={() => showDetails(pkg)}>
-                            View full package
-                        </button>
-                    </div>
-                ))}
+                            </label>
+                            <button type="button" className="text-link mx-4 mb-3 min-h-9 text-sm"
+                                aria-label={`View full package: ${pkg.name}`} onClick={() => showDetails(pkg)}>
+                                View full package
+                            </button>
+                        </div>
+                    );
+                })}
             </div>
         </fieldset>
     );
 }
 
-function AddressStep({ addresses, savedAddress, form, update }) {
+function useAddressCoverage(location) {
+    const { lat, lng } = location ?? {};
+    const [result, setResult] = useState(null);
+    const [attempt, setAttempt] = useState(0);
+    const retry = () => {
+        setResult(null);
+        setAttempt((value) => value + 1);
+    };
+
+    useEffect(() => {
+        setResult(null);
+        if (!isValidCoord(lat, lng)) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        const timer = window.setTimeout(async () => {
+            try {
+                const { covered } = await api.post("/customer/bookings/check-coverage", { lat, lng }, { signal });
+                if (!signal.aborted) setResult({ lat, lng, status: covered ? "covered" : "outside" });
+            } catch {
+                if (!signal.aborted) setResult({ lat, lng, status: "error" });
+            }
+        }, 300);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [lat, lng, attempt]);
+
+    if (!isValidCoord(lat, lng)) return { status: "idle" };
+    const matches = result?.lat === lat && result?.lng === lng;
+    return { status: matches ? result.status : "checking", retry };
+}
+
+function AddressStep({ addresses, savedAddress, form, update, coverage, onLookupChange }) {
     const updateLocation = (field, value) => update({ location: { ...form.location, [field]: value } });
     const fields = [
         ["label", "Address label", 40, "Home or office"],
@@ -81,13 +121,33 @@ function AddressStep({ addresses, savedAddress, form, update }) {
             ) : (
                 <>
                     <div className="field">
-                        <label htmlFor="bk-addr-full">Full street address</label>
+                        <label htmlFor="bk-addr-full">Full street address<RequiredMark /></label>
                         <Input id="bk-addr-full" required minLength={3} maxLength={300}
                             placeholder="House or flat number, street and locality" value={form.location.formattedAddress}
                             onChange={(event) => updateLocation("formattedAddress", event.target.value)} />
                     </div>
                     <p className="text-sm text-muted-foreground">Search or drop a pin to show the inspector where to find the vehicle.</p>
-                    <LocationPickerMap value={form.location} onChange={(location) => update({ location })} />
+                    <LocationPickerMap value={form.location} onChange={(location) => update({ location })} onLookupChange={onLookupChange} />
+                </>
+            )}
+            {coverage.status === "checking" && <p role="status" className="text-sm text-muted-foreground">Checking service availability…</p>}
+            {coverage.status === "outside" && (
+                <div role="alert" className="notice notice-error flex items-start gap-3">
+                    <MapPinOff size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+                    <div>
+                        <p className="font-semibold">Sorry, we don’t serve this area yet.</p>
+                        <p>We hope to be here soon. Please choose another service location.</p>
+                    </div>
+                </div>
+            )}
+            {coverage.status === "covered" && (
+                <p role="status" className="flex items-center gap-2 text-sm font-medium text-emerald-800">
+                    <Check size={16} aria-hidden="true" /> We serve this location.
+                </p>
+            )}
+            {coverage.status === "error" && <ErrorBanner message="We couldn’t check service availability. Please try again." onRetry={coverage.retry} />}
+            {!savedAddress && (
+                <>
                     <div className="grid gap-4 sm:grid-cols-2">
                         {fields.map(([field, label, maxLength, placeholder]) => (
                             <div className="field" key={field}>
@@ -126,6 +186,7 @@ export function CustomerBookServicePage() {
     const [scheduleError, setScheduleError] = useState("");
     const [scheduleRetry, setScheduleRetry] = useState(0);
     const [submitting, setSubmitting] = useState(false);
+    const [findingLocation, setFindingLocation] = useState(false);
     const busy = useRef(false);
     const stepHeading = useRef(null);
     const shouldFocus = useRef(false);
@@ -134,6 +195,10 @@ export function CustomerBookServicePage() {
         saveAddress: false, setAsDefaultAddress: false, scheduledDate: "", timeSlot: "", customerNotes: ""
     });
     const update = (change) => setForm((previous) => ({ ...previous, ...change }));
+    const savedAddress = data?.addresses.find((item) => item.id === form.addressId);
+    const location = savedAddress ? bookingLocation(savedAddress) : form.location;
+    const coverage = useAddressCoverage(step === 1 && !findingLocation ? location : null);
+    const addressBlocked = step === 1 && (findingLocation || !["idle", "covered"].includes(coverage.status));
 
     const load = useCallback(async () => {
         setLoadError("");
@@ -185,8 +250,7 @@ export function CustomerBookServicePage() {
     const vehicle = vehicles.find((item) => item.id === form.vehicleId);
     const compatiblePackages = packages.filter((pkg) => pkg.vehicleCategories.includes(vehicle?.vehicleCategory));
     const selectedPackage = compatiblePackages.find((pkg) => pkg.id === form.packageId);
-    const savedAddress = addresses.find((item) => item.id === form.addressId);
-    const location = savedAddress ? bookingLocation(savedAddress) : form.location;
+    const selectedPricing = selectedPackage && vehicle ? resolvePackagePricing(selectedPackage, vehicle) : null;
 
     const goTo = (next, message = "") => {
         if (next !== step) shouldFocus.current = true;
@@ -216,12 +280,11 @@ export function CustomerBookServicePage() {
 
     const submit = async (event) => {
         event.preventDefault();
-        if (busy.current) return;
+        if (busy.current || addressBlocked) return;
         if (!selectedPackage) return goTo(0, "Choose a service package to continue.");
-        if (step === 1 && (
-            !Number.isFinite(location.lat) || !Number.isFinite(location.lng) ||
-            Math.abs(location.lat) > 90 || Math.abs(location.lng) > 180
-        )) return setError("Search for the address or pin the service location on the map.");
+        if (step === 1 && !isValidCoord(location.lat, location.lng)) {
+            return setError("Search for the address or pin the service location on the map.");
+        }
         if (step === 2) {
             if (!schedule?.slots.some((slot) => slot.value === form.timeSlot && slot.selectable)) {
                 return setError("Choose an available inspection time.");
@@ -244,7 +307,9 @@ export function CustomerBookServicePage() {
             toast.success(result.message);
             navigate("/customer/my-bookings", { replace: true });
         } catch (failure) {
-            if (failure.code === "INVALID_SCHEDULE") {
+            if (failure.code === "OUTSIDE_SERVICE_AREA") {
+                goTo(1);
+            } else if (failure.code === "INVALID_SCHEDULE") {
                 update({ timeSlot: "" });
                 goTo(2, failure.message);
             } else {
@@ -282,7 +347,10 @@ export function CustomerBookServicePage() {
                         <Package size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
                         <div>
                             <p className="break-words font-semibold">{selectedPackage.name}</p>
-                            <p className="text-muted-foreground">{formatCurrency(selectedPackage.basePrice, selectedPackage.currency)} base price</p>
+                            <p className="text-muted-foreground">
+                                {formatCurrency(selectedPricing?.finalPrice ?? selectedPackage.basePrice, selectedPackage.currency)} package price
+                                {selectedPricing?.discountAmount > 0 ? ` (includes ${formatCurrency(selectedPricing.discountAmount, selectedPackage.currency)} package discount)` : ""}
+                            </p>
                         </div>
                     </div>
                     <button type="button" className="text-link min-h-9 text-sm" onClick={() => setDetails(selectedPackage)}>View full package</button>
@@ -295,23 +363,24 @@ export function CustomerBookServicePage() {
                     {step === 0 && (
                         <>
                             <div className="field sm:max-w-sm">
-                                <label htmlFor="bk-vehicle">Vehicle</label>
+                                <label htmlFor="bk-vehicle">Vehicle<RequiredMark /></label>
                                 <Select id="bk-vehicle" value={form.vehicleId} onChange={(event) => selectVehicle(event.target.value)}>
                                     {vehicles.map((item) => <option key={item.id} value={item.id}>{vehicleName(item)}</option>)}
                                 </Select>
                             </div>
-                            <PackageOptions packages={compatiblePackages} selected={form.packageId}
+                            <PackageOptions packages={compatiblePackages} vehicle={vehicle} selected={form.packageId}
                                 select={(packageId) => { update({ packageId }); setError(""); }} showDetails={setDetails} />
                         </>
                     )}
 
-                    {step === 1 && <AddressStep addresses={addresses} savedAddress={savedAddress} form={form} update={update} />}
+                    {step === 1 && <AddressStep addresses={addresses} savedAddress={savedAddress} form={form}
+                        update={(change) => { setError(""); update(change); }} coverage={coverage} onLookupChange={setFindingLocation} />}
 
                     {step === 2 && (
                         <>
                             <p className="copy text-sm">Choose a preferred window for the inspector’s first visit. Times are shown in India Standard Time (IST).</p>
                             <div className="field sm:max-w-xs">
-                                <label htmlFor="bk-date">Preferred inspection date</label>
+                                <label htmlFor="bk-date">Preferred inspection date<RequiredMark /></label>
                                 <Input id="bk-date" type="date" required min={schedule?.earliestDate ?? undefined}
                                     value={form.scheduledDate || schedule?.date || ""} onChange={(event) => {
                                         setSchedule(null);
@@ -322,7 +391,7 @@ export function CustomerBookServicePage() {
                             {scheduleError ? <ErrorBanner message={scheduleError} onRetry={() => setScheduleRetry((value) => value + 1)} />
                                 : !schedule ? <Loading label="Checking inspection times…" /> : (
                                     <fieldset className="min-w-0">
-                                        <legend className="mb-3 text-sm font-semibold">Preferred time window</legend>
+                                        <legend className="mb-3 text-sm font-semibold">Preferred time window<RequiredMark /></legend>
                                         <div className="grid gap-2 sm:grid-cols-3">
                                             {schedule.slots.map(({ value, selectable }) => {
                                                 const [label, time] = inspectionWindow(value);
@@ -355,7 +424,7 @@ export function CustomerBookServicePage() {
                             <dl className="divide-y divide-border rounded-lg border border-border px-4 text-sm">
                                 {[
                                     [CarFront, "Vehicle", vehicleName(vehicle), 0],
-                                    [Package, "Service package", `${selectedPackage.name} · ${formatCurrency(selectedPackage.basePrice, selectedPackage.currency)} base price`, 0],
+                                    [Package, "Service package", `${selectedPackage.name} · ${formatCurrency(selectedPricing?.finalPrice ?? selectedPackage.basePrice, selectedPackage.currency)}`, 0],
                                     [MapPin, "Service address", location.formattedAddress, 1],
                                     [CalendarDays, "Preferred inspection date", formatInspectionDate(form.scheduledDate), 2],
                                     [Clock3, "Preferred time", formatInspectionWindow(form.timeSlot), 2]
@@ -378,14 +447,14 @@ export function CustomerBookServicePage() {
                         {step > 0 ? (
                             <Button type="button" variant="outline" disabled={submitting} onClick={() => goTo(step - 1)}><ArrowLeft size={16} aria-hidden="true" /> Back</Button>
                         ) : <span />}
-                        <Button type="submit" disabled={submitting || (step === 2 && !schedule)}>
+                        <Button type="submit" disabled={submitting || addressBlocked || (step === 2 && !schedule)}>
                             {submitting ? "Submitting booking…" : step === 3 ? "Confirm Booking" : "Continue"}
                             {step < 3 && <ArrowRight size={16} aria-hidden="true" />}
                         </Button>
                     </div>
                 </Card>
             </form>
-            <BookingPackageDetails service={details} onClose={() => setDetails(null)} />
+            <BookingPackageDetails service={details} vehicle={vehicle} onClose={() => setDetails(null)} />
         </div>
     );
 
@@ -399,7 +468,7 @@ export function CustomerBookServicePage() {
         <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,22%)] xl:gap-6">
             <aside aria-labelledby="booking-cars-title"
                 className={`min-w-0 xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto ${step > 0 ? "order-last" : ""}`}>
-                <CustomerVehiclesPage selectedVehicleId={form.vehicleId} onSelect={selectVehicle}
+                <CustomerVehiclesPage vehicles={vehicles} selectedVehicleId={form.vehicleId} onSelect={selectVehicle}
                     onChanged={syncVehicles} canManage={step === 0} disabled={submitting} />
             </aside>
             <div className="min-w-0 xl:col-start-1 xl:row-start-1">{bookingContent}</div>

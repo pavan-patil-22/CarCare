@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MapPin } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
-import { Badge, Button, Card, ErrorBanner, Input, Loading, Select } from "@/components/ui/primitives";
+import { Badge, Button, Card, ErrorBanner, Input, Loading, RequiredMark, Select } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 
 export function StaffAvailabilityPage({ role }) {
@@ -81,7 +81,7 @@ export function StaffAvailabilityPage({ role }) {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="field">
-                        <label htmlFor="staff-avail">Availability status</label>
+                        <label htmlFor="staff-avail">Availability status<RequiredMark /></label>
                         <Select id="staff-avail" value={status} onChange={(e) => setStatus(e.target.value)}>
                             <option value="available">Available for nearby jobs</option>
                             <option value="busy">Busy</option>

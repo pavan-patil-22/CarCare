@@ -4,13 +4,16 @@ import {
     AlertCircle, ArrowRight, CalendarDays, CarFront, CheckCircle2, ClipboardList, FileText, KeyRound, Receipt, RefreshCw, Wrench
 } from "lucide-react";
 import { BarChartCard, DonutChartCard } from "@/components/DashboardCharts";
+import { DashboardFilterBar } from "@/components/DashboardFilterBar";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
+import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
 import { formatCurrency, formatDate } from "@/features/admin/constants";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { DashboardShortcut } from "@/features/dashboard/DashboardShortcut";
 import { useDashboardCountRefresh } from "@/features/dashboard/useDashboardAlerts";
 import { api } from "@/lib/api";
+import { getIndiaTodayIso, getPeriodDateBounds, matchesPeriodBounds } from "@/lib/dashboardFilter";
 import { formatInspectionDate, formatInspectionWindow } from "./bookingSchedule";
 
 function MetricTile({ title, value, subtitle, icon: Icon, to, linkLabel = "View" }) {
@@ -45,6 +48,16 @@ export function CustomerDashboardPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
+    const [loadingBillId, setLoadingBillId] = useState(null);
+    const todayIso = getIndiaTodayIso();
+    const [filters, setFilters] = useState({
+        period: "all",
+        date: todayIso,
+        month: todayIso.slice(0, 7),
+        q: "",
+        stage: "",
+        vehicleId: ""
+    });
 
     const load = useCallback(async (silent = false, signal) => {
         if (!silent) {
@@ -52,15 +65,11 @@ export function CustomerDashboardPage() {
             setError("");
         }
         try {
-            const [bRes, vRes, iRes] = await Promise.all([
-                api.get("/customer/bookings", signal),
-                api.get("/customer/vehicles", signal),
-                api.get("/customer/invoices", signal)
-            ]);
+            const dashboard = await api.get("/customer/dashboard", signal);
             if (signal?.aborted) return;
-            setBookings(bRes.items || []);
-            setVehicles(vRes.items || []);
-            setInvoices(iRes.items || []);
+            setBookings(dashboard.bookings);
+            setVehicles(dashboard.vehicles);
+            setInvoices(dashboard.invoices);
         } catch (err) {
             if (!silent && !signal?.aborted) setError(err.message);
         } finally {
@@ -75,20 +84,83 @@ export function CustomerDashboardPage() {
     }, [load]);
     useDashboardCountRefresh(load);
 
+    const viewBill = async (id) => {
+        setLoadingBillId(id);
+        try {
+            const { invoice } = await api.get(`/customer/invoices/${id}`);
+            setBillModal({ open: true, invoice });
+        } catch (err) {
+            toast.error(err.message);
+        } finally {
+            setLoadingBillId(null);
+        }
+    };
+
     const showCounts = !loading && !error;
     const inspectionCount = bookings.filter((booking) => booking.inspectionCompletedAt).length;
     const quotationCount = bookings.filter((booking) => booking.status === "awaiting_customer_approval"
         || ["approved", "rejected"].includes(booking.quotationDecision?.decision)).length;
-    const awaitingApproval = bookings.filter((b) => b.status === "awaiting_customer_approval");
-    const activeInspection = bookings.filter((b) => ["inspector_offered", "inspector_assigned", "no_inspector_available"].includes(b.status));
-    const activeTech = bookings.filter((b) => ["technician_offered", "technician_assigned", "no_technician_available"].includes(b.status));
-    const completed = bookings.filter((b) => b.status === "completed");
-    const closedOther = bookings.filter((b) => ["cancelled", "quotation_rejected"].includes(b.status));
-    const totalSpend = invoices.reduce((sum, inv) => sum + Number(inv.totalAmount || 0), 0);
-    const currency = invoices[0]?.currency || bookings[0]?.packageSnapshot?.currency || "INR";
 
-    const activeOtpBookings = bookings.filter((b) => b.inspectionOtp || b.serviceOtp);
+    const bounds = getPeriodDateBounds(filters);
+    const q = filters.q.trim().toLowerCase();
+    const bookingStageOf = (b) => {
+        if (b.status === "awaiting_customer_approval") return "approval";
+        if (["inspector_offered", "inspector_assigned", "no_inspector_available"].includes(b.status)) return "inspection";
+        if (["technician_offered", "technician_assigned", "no_technician_available", "inspection_completed"].includes(b.status)) return "technician";
+        if (b.status === "completed") return "completed";
+        return "closed";
+    };
+
+    const filteredBookings = bookings.filter((b) => {
+        if (!matchesPeriodBounds([b.scheduledDate, b.createdAt, b.inspectionCompletedAt, b.completedAt], bounds)) return false;
+        if (filters.vehicleId && String(b.vehicleId || "") !== filters.vehicleId) return false;
+        if (filters.stage && bookingStageOf(b) !== filters.stage) return false;
+        if (q) {
+            const hay = [
+                b.bookingReference,
+                b.packageSnapshot?.name,
+                b.vehicleSnapshot?.makeName,
+                b.vehicleSnapshot?.modelName,
+                b.vehicleSnapshot?.registrationNumber
+            ].join(" ").toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
+
+    const filteredBookingIds = new Set(filteredBookings.map((b) => String(b.id)));
+    const filteredInvoices = invoices.filter((inv) => {
+        if (!matchesPeriodBounds([inv.issuedAt, inv.createdAt], bounds)) return false;
+        if (filters.vehicleId) {
+            const matchesBookingVehicle = inv.serviceRequestId && filteredBookingIds.has(String(inv.serviceRequestId));
+            const vehObj = vehicles.find((v) => v.id === filters.vehicleId);
+            const matchesPlate = vehObj?.registrationNumber && inv.vehicleSnapshot?.registrationNumber === vehObj.registrationNumber;
+            if (!matchesBookingVehicle && !matchesPlate) return false;
+        }
+        if (q) {
+            const hay = [
+                inv.invoiceNumber,
+                inv.bookingReference,
+                inv.packageSnapshot?.name,
+                inv.vehicleSnapshot?.makeName,
+                inv.vehicleSnapshot?.modelName
+            ].join(" ").toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
+
+    const awaitingApproval = filteredBookings.filter((b) => b.status === "awaiting_customer_approval");
+    const activeInspection = filteredBookings.filter((b) => ["inspector_offered", "inspector_assigned", "no_inspector_available"].includes(b.status));
+    const activeTech = filteredBookings.filter((b) => ["technician_offered", "technician_assigned", "no_technician_available"].includes(b.status));
+    const completed = filteredBookings.filter((b) => b.status === "completed");
+    const closedOther = filteredBookings.filter((b) => ["cancelled", "quotation_rejected"].includes(b.status));
+    const totalSpend = filteredInvoices.reduce((sum, inv) => sum + Number(inv.totalAmount || 0), 0);
+    const currency = filteredInvoices[0]?.currency || filteredBookings[0]?.packageSnapshot?.currency || invoices[0]?.currency || "INR";
+
+    const activeOtpBookings = filteredBookings.filter((b) => b.inspectionOtp || b.serviceOtp);
     const primaryVehicle = vehicles.find((v) => v.isPrimary) || vehicles[0] || null;
+    const hasActiveFilters = Boolean(filters.period !== "all" || filters.q || filters.stage || filters.vehicleId);
 
     const statusSegments = [
         { label: "Inspector Stage", value: activeInspection.length, color: "#2157ad" },
@@ -98,7 +170,7 @@ export function CustomerDashboardPage() {
         { label: "Closed / Declined", value: closedOther.length, color: "#64748b" }
     ];
 
-    const recentInvoiceBars = invoices.slice(0, 6).reverse().map((inv) => ({
+    const recentInvoiceBars = filteredInvoices.slice(0, 6).reverse().map((inv) => ({
         label: inv.invoiceNumber.replace("CC-INV-", "#"),
         value: Number(inv.totalAmount || 0),
         color: "#2157ad",
@@ -132,11 +204,53 @@ export function CustomerDashboardPage() {
                 <Loading label="Loading your garage & booking dashboard…" />
             ) : (
                 <>
+                    <DashboardFilterBar
+                        period={filters.period}
+                        date={filters.date}
+                        month={filters.month}
+                        q={filters.q}
+                        periodLabel={bounds.label}
+                        hasActiveFilters={hasActiveFilters}
+                        searchPlaceholder="Search booking ref, package, or car…"
+                        searchAriaLabel="Search customer dashboard"
+                        onPeriodChange={(period) => setFilters((p) => ({ ...p, period }))}
+                        onDateChange={(date) => setFilters((p) => ({ ...p, date }))}
+                        onMonthChange={(month) => setFilters((p) => ({ ...p, month }))}
+                        onQueryChange={(qVal) => setFilters((p) => ({ ...p, q: qVal }))}
+                        onReset={() => setFilters({ period: "all", date: todayIso, month: todayIso.slice(0, 7), q: "", stage: "", vehicleId: "" })}
+                        selects={[
+                            {
+                                id: "cust-dash-stage",
+                                ariaLabel: "Filter dashboard by booking stage",
+                                value: filters.stage,
+                                onChange: (stage) => setFilters((p) => ({ ...p, stage })),
+                                options: [
+                                    ["", "All booking stages"],
+                                    ["inspection", "Inspector stage"],
+                                    ["approval", "Approval needed"],
+                                    ["technician", "Technician stage"],
+                                    ["completed", "Completed"],
+                                    ["closed", "Closed / Declined"]
+                                ]
+                            },
+                            ...(vehicles.length > 0 ? [{
+                                id: "cust-dash-vehicle",
+                                ariaLabel: "Filter dashboard by vehicle",
+                                value: filters.vehicleId,
+                                onChange: (vehicleId) => setFilters((p) => ({ ...p, vehicleId })),
+                                options: [
+                                    ["", "All vehicles"],
+                                    ...vehicles.map((v) => [v.id, `${v.makeName} ${v.modelName}${v.registrationNumber ? ` (${v.registrationNumber})` : ""}`])
+                                ]
+                            }] : [])
+                        ]}
+                    />
+
                     {/* KPI Tiles */}
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <MetricTile
                             title="Total Bookings"
-                            value={bookings.length}
+                            value={filteredBookings.length}
                             subtitle={`${completed.length} completed · ${activeInspection.length + activeTech.length} active`}
                             icon={ClipboardList}
                             to="/customer/my-bookings"
@@ -161,7 +275,7 @@ export function CustomerDashboardPage() {
                         <MetricTile
                             title="Total Billed"
                             value={formatCurrency(totalSpend, currency)}
-                            subtitle={`${invoices.length} invoice(s) generated`}
+                            subtitle={`${filteredInvoices.length} invoice(s) in filter`}
                             icon={Receipt}
                             to="/customer/invoices"
                             linkLabel="Bills"
@@ -241,16 +355,20 @@ export function CustomerDashboardPage() {
                                 </div>
                                 <Link to="/customer/my-bookings" className="text-link text-xs">View all</Link>
                             </div>
-                            {bookings.length === 0 ? (
+                            {filteredBookings.length === 0 ? (
                                 <EmptyState
                                     icon={ClipboardList}
-                                    title="No bookings yet"
-                                    description="Book your first doorstep inspection and maintenance check."
-                                    action={<Button asChild><Link to="/customer/book-service">Book a Service</Link></Button>}
+                                    title={bookings.length === 0 ? "No bookings yet" : "No bookings match these filters"}
+                                    description={bookings.length === 0
+                                        ? "Book your first doorstep inspection and maintenance check."
+                                        : "Try switching the day/period or clearing your search filters."}
+                                    action={bookings.length === 0
+                                        ? <Button asChild><Link to="/customer/book-service">Book a Service</Link></Button>
+                                        : null}
                                 />
                             ) : (
                                 <ul className="divide-y divide-border text-sm">
-                                    {bookings.slice(0, 5).map((b) => (
+                                    {filteredBookings.slice(0, 5).map((b) => (
                                         <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                                             <div>
                                                 <div className="font-semibold">
@@ -281,15 +399,17 @@ export function CustomerDashboardPage() {
                                 </div>
                                 <Link to="/customer/invoices" className="text-link text-xs">All invoices</Link>
                             </div>
-                            {invoices.length === 0 ? (
+                            {filteredInvoices.length === 0 ? (
                                 <EmptyState
                                     icon={Receipt}
-                                    title="No invoices generated yet"
-                                    description="Completed services automatically generate an itemized bill and emailed PDF."
+                                    title={invoices.length === 0 ? "No invoices generated yet" : "No invoices match these filters"}
+                                    description={invoices.length === 0
+                                        ? "Completed services automatically generate an itemized bill and emailed PDF."
+                                        : "Try expanding the period or clearing your vehicle/search filter."}
                                 />
                             ) : (
                                 <ul className="divide-y divide-border text-sm">
-                                    {invoices.slice(0, 5).map((inv) => (
+                                    {filteredInvoices.slice(0, 5).map((inv) => (
                                         <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                                             <div>
                                                 <div className="flex items-center gap-2 font-semibold">
@@ -301,8 +421,8 @@ export function CustomerDashboardPage() {
                                                 </div>
                                             </div>
                                             <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs"
-                                                onClick={() => setBillModal({ open: true, invoice: inv })}>
-                                                <FileText size={13} /> View Bill
+                                                disabled={Boolean(loadingBillId)} onClick={() => void viewBill(inv.id)}>
+                                                <FileText size={13} /> {loadingBillId === inv.id ? "Loading…" : "View Bill"}
                                             </Button>
                                         </li>
                                     ))}

@@ -31,8 +31,7 @@ const BOOKING_FILTERS = [
     { label: "In process", statuses: ["awaiting_customer_approval", "inspection_completed"] },
     { label: "Under inspection", statuses: ["inspector_offered", "inspector_assigned", "no_inspector_available"] },
     { label: "With technician", statuses: ["technician_offered", "technician_assigned", "no_technician_available"] },
-    { label: "Completed", statuses: ["completed"] },
-    { label: "Closed", statuses: ["cancelled", "quotation_rejected"] }
+    { label: "Completed", statuses: ["completed"] }
 ];
 
 function QuoteBreakdown({ quote }) {

@@ -16,4 +16,6 @@ const enquirySchema = new mongoose.Schema({
     emailReply: { type: emailReplySchema, default: undefined }
 }, { timestamps: true, strict: "throw" });
 
+enquirySchema.index({ createdAt: -1 });
+
 export const Enquiry = mongoose.model("Enquiry", enquirySchema);

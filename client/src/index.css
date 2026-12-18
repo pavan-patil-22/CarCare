@@ -68,6 +68,7 @@ button:disabled { cursor: not-allowed; }
     .otp-caret { @apply h-5 w-px animate-pulse bg-foreground; }
     .field { @apply grid gap-1.5; }
     .field label { @apply text-sm font-semibold; }
+    .required-mark::after { content: " *"; color: var(--destructive); font-weight: 700; }
     .field-error { @apply text-sm font-medium text-destructive; }
     .notice { @apply rounded-lg border border-border bg-muted px-4 py-3 text-sm leading-relaxed; }
     .notice-error { @apply border-[#ebc9ce] bg-[#fff6f7] text-destructive; }

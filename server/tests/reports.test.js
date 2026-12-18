@@ -100,7 +100,7 @@ test("parseReportRange computes valid India date windows for today, date, week, 
 });
 
 test("admin reports endpoint enforces RBAC, filters today/date/week/month/search, and downloads PDF", { timeout: 120_000 }, async (suite) => {
-    const uploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "carcare-report-uploads-"));
+    const uploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "carsarthi-report-uploads-"));
     suite.after(() => fs.rm(uploadDir, { recursive: true, force: true }));
 
     const closeDatabase = await openAuthDatabase();
@@ -108,18 +108,18 @@ test("admin reports endpoint enforces RBAC, filters today/date/week/month/search
     const api = await openAuthApi({ ...authTestEnv, UPLOADS_DIR: uploadDir });
     suite.after(api.close);
 
-    assert.equal(await initializeAdmin({ name: "Report Admin", email: "admin@carcare.test", password }), true);
-    assert.equal(await seedRole({ name: "Report Inspector", email: "inspector@carcare.test", password }, "inspector"), true);
-    assert.equal(await seedRole({ name: "Report Technician", email: "tech@carcare.test", password }, "technician"), true);
-    assert.equal(await seedRole({ name: "Report Customer", email: "customer@carcare.test", password }, "customer"), true);
+    assert.equal(await initializeAdmin({ name: "Report Admin", email: "admin@carsarthi.test", password }), true);
+    assert.equal(await seedRole({ name: "Report Inspector", email: "inspector@carsarthi.test", password }, "inspector"), true);
+    assert.equal(await seedRole({ name: "Report Technician", email: "tech@carsarthi.test", password }, "technician"), true);
+    assert.equal(await seedRole({ name: "Report Customer", email: "customer@carsarthi.test", password }, "customer"), true);
 
     const adminBrowser = createBrowser(api, authTestEnv.CLIENT_URL);
     const custBrowser = createBrowser(api, authTestEnv.CLIENT_URL);
     const inspectorBrowser = createBrowser(api, authTestEnv.CLIENT_URL);
 
-    const inspectorUser = await User.findOne({ email: "inspector@carcare.test" }).lean();
-    const techUser = await User.findOne({ email: "tech@carcare.test" }).lean();
-    const customer = await User.findOne({ email: "customer@carcare.test" }).lean();
+    const inspectorUser = await User.findOne({ email: "inspector@carsarthi.test" }).lean();
+    const techUser = await User.findOne({ email: "tech@carsarthi.test" }).lean();
+    const customer = await User.findOne({ email: "customer@carsarthi.test" }).lean();
     await User.updateOne({ _id: customer._id }, { $set: { phone: "+919876543210" } });
 
     await StaffProfile.create([
@@ -252,11 +252,11 @@ test("admin reports endpoint enforces RBAC, filters today/date/week/month/search
     const unauth = await custBrowser.json("GET", "/admin/reports?period=today");
     assert.equal(unauth.status, 401);
 
-    await inspectorBrowser.json("POST", "/auth/login", { email: "inspector@carcare.test", password });
+    await inspectorBrowser.json("POST", "/auth/login", { email: "inspector@carsarthi.test", password });
     const forbidden = await inspectorBrowser.json("GET", "/admin/reports?period=today");
     assert.equal(forbidden.status, 403);
 
-    const loginRes = await adminBrowser.json("POST", "/auth/login", { email: "admin@carcare.test", password });
+    const loginRes = await adminBrowser.json("POST", "/auth/login", { email: "admin@carsarthi.test", password });
     assert.equal(loginRes.status, 200);
 
     for (const periodQuery of [
@@ -274,7 +274,7 @@ test("admin reports endpoint enforces RBAC, filters today/date/week/month/search
         assert.equal(res.body.summary.billsCount, 1);
         assert.equal(res.body.summary.totalRevenue, 4199);
         assert.equal(res.body.bills[0].invoiceNumber, "CC-INV-77001");
-        assert.equal(res.body.cases[0].customer.email, "customer@carcare.test");
+        assert.equal(res.body.cases[0].customer.email, "customer@carsarthi.test");
         assert.equal(res.body.cases[0].assignedInspector.employeeId, "CC-INS-7701");
         assert.equal(res.body.cases[0].assignedTechnician.employeeId, "CC-TEC-7702");
         assert.equal(res.body.cases[0].inspectionReport.findings, "Front brake pads worn down to 2mm.");

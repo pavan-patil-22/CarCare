@@ -1,16 +1,15 @@
-import { readServiceRadius, updateServiceRadius } from "../models/ServiceSettings.js";
+import { readServiceCoverage, updateServiceCoverage } from "../models/ServiceSettings.js";
 import { audit } from "../utills/auth.js";
 
 export const getServiceSettings = async (req, res) =>
-    res.json({ maxServiceRadiusKm: await readServiceRadius() });
+    res.json(await readServiceCoverage());
 
 export const setServiceSettings = async (req, res) => {
-    const { maxServiceRadiusKm } = req.input;
-    await updateServiceRadius(maxServiceRadiusKm);
+    await updateServiceCoverage(req.input);
     await audit("service_radius_updated", req.user._id, {
         targetType: "service_settings",
-        summary: "Updated the maximum service distance",
-        metadata: { maxServiceRadiusKm }
+        summary: "Updated the service coverage area",
+        metadata: { maxServiceRadiusKm: req.input.maxServiceRadiusKm }
     });
-    return res.json({ maxServiceRadiusKm, message: "Service coverage updated." });
+    return res.json({ ...req.input, message: "Service coverage updated." });
 };

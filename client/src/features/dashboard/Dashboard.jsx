@@ -6,7 +6,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { toast } from "@/components/AppAlerts";
 import { Brand } from "@/components/SiteShell";
 import { ChangePasswordOtpCard } from "@/components/ChangePasswordOtpCard";
-import { Button, Loading } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useCustomerLiveNotifications } from "./useDashboardAlerts";
 import { AdminOverviewPage } from "@/features/admin/AdminOverviewPage";
@@ -28,7 +28,6 @@ import { CustomerProfilePage } from "@/features/customer/CustomerProfilePage";
 import { StaffAvailabilityPage } from "@/features/staff/StaffAvailabilityPage";
 import { StaffAssignmentsPage } from "@/features/staff/StaffAssignmentsPage";
 import { StaffDashboardPage } from "@/features/staff/StaffDashboardPage";
-import { api } from "@/lib/api";
 
 function Sidebar({ role, items, close, compact = false }) {
     return (
@@ -155,19 +154,16 @@ export function DashboardLayout({ role, config }) {
     const { user } = useAuth();
     const { pathname } = useLocation();
     const [mobile, setMobile] = useState(false);
-    const preferenceKey = `carcare.sidebar.${role}.${user.id}`;
+    const preferenceKey = `carsarthi.sidebar.${role}.${user.id}`;
     const [preference, setPreference] = useState(() => ({
         key: preferenceKey,
         collapsed: readSidebarPreference(preferenceKey)
     }));
     const collapsed = preference.key === preferenceKey ? preference.collapsed : readSidebarPreference(preferenceKey);
-    const [request, setRequest] = useState({ path: "", state: "loading" });
-    const [retry, setRetry] = useState(0);
     const alertState = useCustomerLiveNotifications(role, user?.id);
     const page = config.items.find(([path]) => pathname.toLowerCase().replace(/\/$/, "") === [`/${role}`, path].filter(Boolean).join("/"));
     const isBookService = role === "customer" && page?.[0] === "book-service";
     const label = page?.[1] ?? "Page not found";
-    const state = request.path === pathname ? request.state : "loading";
 
     useEffect(() => {
         const desktop = window.matchMedia("(min-width: 64rem)");
@@ -177,14 +173,6 @@ export function DashboardLayout({ role, config }) {
         desktop.addEventListener("change", closeDrawer);
         return () => desktop.removeEventListener("change", closeDrawer);
     }, []);
-
-    useEffect(() => {
-        const controller = new AbortController();
-        api.get(`/dashboard/${role}`, controller.signal)
-            .then(() => { if (!controller.signal.aborted) setRequest({ path: pathname, state: "ready" }); })
-            .catch(() => { if (!controller.signal.aborted) setRequest({ path: pathname, state: "error" }); });
-        return () => controller.abort();
-    }, [pathname, role, retry]);
 
     const toggleSidebar = () => {
         const next = !collapsed;
@@ -248,15 +236,7 @@ export function DashboardLayout({ role, config }) {
                 <main id="dashboard-main" tabIndex={-1}
                     className={`mx-auto scroll-mt-20 px-4 py-8 sm:px-7 ${isBookService ? "max-w-[96rem]" : "max-w-7xl"}`}>
                     <h1 className="section-title mb-5">{label}</h1>
-                    {state === "loading" ? <Loading label="Loading your workspace…" /> : state === "error" ? (
-                        <div role="alert" className="notice notice-error">
-                            <p>CarSarthi could not load your workspace.</p>
-                            <Button variant="outline" className="mt-3" onClick={() => {
-                                setRequest({ path: pathname, state: "loading" });
-                                setRetry((value) => value + 1);
-                            }}>Try again</Button>
-                        </div>
-                    ) : <Outlet />}
+                    <Outlet key={pathname} />
                 </main>
             </div>
         </div>

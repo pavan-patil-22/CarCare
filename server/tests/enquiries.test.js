@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import User from "../models/User.js";
+import { updateServiceCoverage } from "../models/ServiceSettings.js";
 import { StaffProfile } from "../models/StaffProfile.js";
 import { findNearestEligibleStaff } from "../services/assignmentEngine.js";
 import { initializeAdmin, seedRole } from "../scripts/seedAccounts.js";
@@ -11,7 +12,7 @@ test("guest enquiries, admin-only replies and service distance settings", { time
     suite.after(closeDatabase);
     const api = await openAuthApi();
     suite.after(api.close);
-    const password = "CarCare test password!";
+    const password = "CarSarthi test password!";
     const adminEmail = "support-admin@example.test";
     const customerEmail = "coverage-customer@example.test";
     await initializeAdmin({ name: "Support Admin", email: adminEmail, password });
@@ -58,16 +59,22 @@ test("guest enquiries, admin-only replies and service distance settings", { time
         assert.equal(searchHit.body.counts.pending, 0);
     });
 
-    await suite.test("the saved radius applies to inspector and technician matching", async () => {
+    await suite.test("the saved coverage centre determines which bookings can receive staff offers", async () => {
         const settingsPath = "/admin/settings/service";
-        const patchRadius = async (client, value) => client.request(settingsPath, {
+        const center = { lat: 12.9716, lng: 77.5946 };
+        const patchRadius = async (client, value, serviceCenter = center) => client.request(settingsPath, {
             method: "PATCH",
             csrf: await client.token(),
-            body: { maxServiceRadiusKm: value }
+            body: { maxServiceRadiusKm: value, serviceCenter }
         });
-        assert.equal((await admin.request(settingsPath)).body.maxServiceRadiusKm, null);
+        assert.deepEqual((await admin.request(settingsPath)).body, { maxServiceRadiusKm: null, serviceCenter: null });
+        assert.equal((await customer.request(settingsPath)).status, 403);
         assert.equal((await patchRadius(customer, 5)).status, 403);
         assert.equal((await patchRadius(admin, -1)).status, 400);
+        assert.equal((await patchRadius(admin, 0)).status, 400);
+        for (const invalid of [null, { lat: 10 }, { lat: 91, lng: 0 }, { lat: 0, lng: -181 }, { lat: null, lng: 0 }]) {
+            assert.equal((await patchRadius(admin, 5, invalid)).status, 400);
+        }
 
         for (const role of ["inspector", "technician"]) {
             const email = `coverage-${role}@example.test`;
@@ -80,16 +87,23 @@ test("guest enquiries, admin-only replies and service distance settings", { time
             });
         }
 
-        const serviceRequest = { location: { lat: 12.9716, lng: 77.5946 }, vehicleSnapshot: { vehicleCategory: "sedan" } };
-        assert.equal((await patchRadius(admin, 5)).body.maxServiceRadiusKm, 5);
-        assert.equal((await admin.request(settingsPath)).body.maxServiceRadiusKm, 5);
+        const serviceRequest = { location: center, vehicleSnapshot: { vehicleCategory: "sedan" } };
+        const outside = { ...serviceRequest, location: { lat: 13.0167, lng: center.lng } }; // 5.015 km from the pin
+        await updateServiceCoverage({ maxServiceRadiusKm: 5, serviceCenter: null });
         for (const role of ["inspector", "technician"]) {
             assert.equal(await findNearestEligibleStaff({ serviceRequest, role }), null);
         }
-        assert.equal((await patchRadius(admin, 10)).status, 200);
+        assert.equal((await patchRadius(admin, 5)).status, 200);
+        assert.deepEqual((await admin.request(settingsPath)).body, { maxServiceRadiusKm: 5, serviceCenter: center });
         for (const role of ["inspector", "technician"]) {
-            assert.ok((await findNearestEligibleStaff({ serviceRequest, role })).distanceKm < 10);
+            // The staff member is 7.6 km from the centre and closer to the excluded address.
+            assert.equal((await findNearestEligibleStaff({ serviceRequest, role })).distanceKm, 7.6);
+            assert.equal(await findNearestEligibleStaff({ serviceRequest: outside, role }), null);
         }
-        assert.equal((await patchRadius(admin, null)).body.maxServiceRadiusKm, null);
+        assert.equal((await patchRadius(admin, 5, outside.location)).status, 200);
+        assert.equal(await findNearestEligibleStaff({ serviceRequest }), null);
+        assert.ok(await findNearestEligibleStaff({ serviceRequest: outside }));
+        assert.equal((await patchRadius(admin, null, null)).body.maxServiceRadiusKm, null);
+        assert.ok(await findNearestEligibleStaff({ serviceRequest }));
     });
 });

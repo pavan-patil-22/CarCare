@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Search, ShieldOff, UserCheck, UsersRound, UserX } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import {
-    Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select
+    Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark, Select
 } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { ACCOUNT_STATUS_BADGE, ConfirmActionModal, formatDate } from "./constants";
@@ -179,7 +179,7 @@ export function AdminCustomersPage() {
             <Modal open={editModal.open} onOpenChange={(open) => setEditModal((p) => ({ ...p, open }))} title="Edit Customer Details" size="max-w-md">
                 <form className="grid gap-4" onSubmit={submitEdit}>
                     <div className="field">
-                        <label htmlFor="cust-name">Full name</label>
+                        <label htmlFor="cust-name">Full name<RequiredMark /></label>
                         <Input id="cust-name" required minLength={2} maxLength={100} value={editModal.name}
                             onChange={(e) => setEditModal((p) => ({ ...p, name: e.target.value }))} />
                     </div>

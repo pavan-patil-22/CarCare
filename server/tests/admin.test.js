@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import mongoose from "mongoose";
+import { AssignmentRequest } from "../models/AssignmentRequest.js";
+import { ServiceRequest } from "../models/ServiceRequest.js";
 import User from "../models/User.js";
 import { StaffProfile } from "../models/StaffProfile.js";
 import { ServicePackage } from "../models/ServicePackage.js";
@@ -50,25 +53,25 @@ const makeBrowserWithHelpers = (api) => {
     };
 };
 
-test("CarCare complete admin management module APIs", { timeout: 240_000 }, async (suite) => {
+test("CarSarthi complete admin management module APIs", { timeout: 240_000 }, async (suite) => {
     const closeDatabase = await openAuthDatabase();
     suite.after(closeDatabase);
     const api = await openAuthApi();
     suite.after(api.close);
 
-    assert.equal(await initializeAdmin({ name: "Main Admin", email: "admin@carcare.test", password }), true);
-    assert.equal(await seedRole({ name: "Customer One", email: "customer@carcare.test", password }, "customer"), true);
+    assert.equal(await initializeAdmin({ name: "Main Admin", email: "admin@carsarthi.test", password }), true);
+    assert.equal(await seedRole({ name: "Customer One", email: "customer@carsarthi.test", password }, "customer"), true);
 
     await suite.test("enforces admin RBAC and blocks role escalation", async () => {
         const customerClient = makeBrowserWithHelpers(api);
-        const login = await customerClient.post("/auth/login", { email: "customer@carcare.test", password });
+        const login = await customerClient.post("/auth/login", { email: "customer@carsarthi.test", password });
         assert.equal(login.status, 200);
         assert.equal((await customerClient.get("/admin/dashboard")).status, 403);
         assert.equal((await customerClient.get("/admin/customers")).status, 403);
         assert.equal((await customerClient.post("/admin/categories", { name: "Test" })).status, 403);
 
         const adminClient = makeBrowserWithHelpers(api);
-        assert.equal((await adminClient.post("/auth/login", { email: "admin@carcare.test", password })).status, 200);
+        assert.equal((await adminClient.post("/auth/login", { email: "admin@carsarthi.test", password })).status, 200);
         assert.equal((await adminClient.patch("/admin/profile", { name: "Main Admin", role: "customer" })).status, 400);
         assert.equal((await adminClient.post("/auth/logout", {})).status, 204);
     });
@@ -76,8 +79,8 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
     await suite.test("admin profile, password rotation, email change, sessions, and TOTP MFA + recovery work", async () => {
         const adminA = makeBrowserWithHelpers(api);
         const adminB = makeBrowserWithHelpers(api);
-        assert.equal((await adminA.post("/auth/login", { email: "admin@carcare.test", password })).status, 200);
-        assert.equal((await adminB.post("/auth/login", { email: "admin@carcare.test", password })).status, 200);
+        assert.equal((await adminA.post("/auth/login", { email: "admin@carsarthi.test", password })).status, 200);
+        assert.equal((await adminB.post("/auth/login", { email: "admin@carsarthi.test", password })).status, 200);
 
         const profileUpdate = await adminA.patch("/admin/profile", { name: "Primary Admin", phone: "+919876543210" });
         assert.equal(profileUpdate.status, 200);
@@ -93,7 +96,7 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
 
         // Log in a third browser & verify revoke-others requires reauth and revokes it
         const adminTemp = makeBrowserWithHelpers(api);
-        assert.equal((await adminTemp.post("/auth/login", { email: "admin@carcare.test", password })).status, 200);
+        assert.equal((await adminTemp.post("/auth/login", { email: "admin@carsarthi.test", password })).status, 200);
         assert.equal((await adminA.post("/admin/security/sessions/revoke-others", { currentPassword: password })).status, 200);
         assert.equal((await adminTemp.get("/auth/me")).status, 401);
 
@@ -127,7 +130,7 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
 
         // Sign in with MFA challenge in a fresh browser using another recovery code
         const adminC = makeBrowserWithHelpers(api);
-        const mfaChallenge = await adminC.post("/auth/login", { email: "admin@carcare.test", password: nextAdminPassword });
+        const mfaChallenge = await adminC.post("/auth/login", { email: "admin@carsarthi.test", password: nextAdminPassword });
         assert.equal(mfaChallenge.status, 202);
         assert.equal(mfaChallenge.body.mfaRequired, true);
         // Reusing already consumed recovery code fails
@@ -139,14 +142,14 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
 
         // Request email change & confirm via fragment token
         const emailReq = await adminC.post("/admin/security/email-change", {
-            newEmail: "admin-new@carcare.test",
+            newEmail: "admin-new@carsarthi.test",
             currentPassword: nextAdminPassword,
             mfaCode: confirmMfa.body.recoveryCodes[2]
         });
         assert.equal(emailReq.status, 202);
-        const verifyEmailMsg = api.messages.find((m) => m.recipient === "admin-new@carcare.test");
+        const verifyEmailMsg = api.messages.find((m) => m.recipient === "admin-new@carsarthi.test");
         assert.ok(verifyEmailMsg);
-        const noticePrevMsg = api.messages.filter((m) => m.recipient === "admin@carcare.test" && m.subject === "Email change requested");
+        const noticePrevMsg = api.messages.filter((m) => m.recipient === "admin@carsarthi.test" && m.subject === "Email change requested");
         assert.equal(noticePrevMsg.length, 1);
 
         const emailToken = verifyEmailMsg.textContent.match(/#token=([a-zA-Z\d_-]{43})/)[1];
@@ -154,7 +157,7 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
         assert.equal((await adminC.get("/auth/me")).status, 401);
 
         // Re-authenticate with new email + MFA recovery code & disable MFA for clean test state
-        const loginNew = await adminC.post("/auth/login", { email: "admin-new@carcare.test", password: nextAdminPassword });
+        const loginNew = await adminC.post("/auth/login", { email: "admin-new@carsarthi.test", password: nextAdminPassword });
         assert.equal(loginNew.status, 202);
         assert.equal((await adminC.post("/auth/login/mfa", { code: confirmMfa.body.recoveryCodes[3] })).status, 200);
         assert.equal((await adminC.post("/admin/security/mfa/disable", {
@@ -165,12 +168,12 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
 
     await suite.test("staff onboarding, inspector & technician management, customer controls, and service catalog work", async () => {
         const admin = makeBrowserWithHelpers(api);
-        assert.equal((await admin.post("/auth/login", { email: "admin-new@carcare.test", password: nextAdminPassword })).status, 200);
+        assert.equal((await admin.post("/auth/login", { email: "admin-new@carsarthi.test", password: nextAdminPassword })).status, 200);
 
         // Invite inspector & technician
         const inspectorInvite = await admin.post("/admin/staff/inspector", {
             name: "Ravi Inspector",
-            email: "ravi.inspector@carcare.test",
+            email: "ravi.inspector@carsarthi.test",
             phone: "+919811112222",
             qualifications: ["Diploma Auto"],
             yearsOfExperience: 6,
@@ -184,7 +187,7 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
 
         const techInvite = await admin.post("/admin/staff/technician", {
             name: "Kiran Technician",
-            email: "kiran.tech@carcare.test",
+            email: "kiran.tech@carsarthi.test",
             phone: "+919822223333",
             yearsOfExperience: 4,
             skills: ["Engine Oil Service", "AC Recharge"],
@@ -195,7 +198,7 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
         assert.equal(techInvite.body.staff.employeeId, "CC-TEC-0001");
 
         // Extract inspector invite token, inspect & accept atomically
-        const inviteEmail = api.messages.find((m) => m.recipient === "ravi.inspector@carcare.test");
+        const inviteEmail = api.messages.find((m) => m.recipient === "ravi.inspector@carsarthi.test");
         const inviteToken = inviteEmail.textContent.match(/#token=([a-zA-Z\d_-]{43})/)[1];
         const staffBrowser = makeBrowserWithHelpers(api);
 
@@ -220,18 +223,18 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
         assert.equal(inspectorProfile.employmentStatus, "active");
 
         // Staff logs in, then admin suspends and verifies immediate revocation
-        assert.equal((await staffBrowser.post("/auth/login", { email: "ravi.inspector@carcare.test", password: staffPassword })).status, 200);
+        assert.equal((await staffBrowser.post("/auth/login", { email: "ravi.inspector@carsarthi.test", password: staffPassword })).status, 200);
         assert.equal((await admin.post(`/admin/staff/inspector/${inspectorInvite.body.staff.id}/suspend`, { reason: "Audit review" })).status, 200);
         const suspendedMe = await staffBrowser.get("/auth/me");
         assert.equal(suspendedMe.status, 401);
         assert.equal(suspendedMe.body.code, "SESSION_EXPIRED");
-        const suspendedLogin = await staffBrowser.post("/auth/login", { email: "ravi.inspector@carcare.test", password: staffPassword });
+        const suspendedLogin = await staffBrowser.post("/auth/login", { email: "ravi.inspector@carsarthi.test", password: staffPassword });
         assert.equal(suspendedLogin.status, 403);
         assert.equal(suspendedLogin.body.code, "ACCOUNT_SUSPENDED");
         assert.equal((await admin.post(`/admin/staff/inspector/${inspectorInvite.body.staff.id}/activate`, {})).status, 200);
 
         // Revoke pending technician invite and ensure token cannot be accepted
-        const techMsg = api.messages.find((m) => m.recipient === "kiran.tech@carcare.test");
+        const techMsg = api.messages.find((m) => m.recipient === "kiran.tech@carsarthi.test");
         const techToken = techMsg.textContent.match(/#token=([a-zA-Z\d_-]{43})/)[1];
         assert.equal((await admin.post(`/admin/staff/technician/${techInvite.body.staff.id}/revoke-invitation`, {})).status, 200);
         assert.equal((await staffBrowser.post("/auth/invitation/accept", {
@@ -292,4 +295,52 @@ test("CarCare complete admin management module APIs", { timeout: 240_000 }, asyn
         assert.ok(dashboard.body.recentActivity.length > 0);
         assert.ok(dashboard.body.unavailableModules.length >= 1);
     });
+});
+
+test("protected dashboard totals respect dates, legacy offers and repeat assignments", { timeout: 120_000 }, async (t) => {
+    const closeDatabase = await openAuthDatabase();
+    t.after(closeDatabase);
+    const api = await openAuthApi();
+    t.after(api.close);
+    const login = { email: "overview@example.test", password: "Fictional dashboard password!" };
+    await initializeAdmin({ ...login, name: "Overview Admin" });
+    await seedRole({ ...login, email: "inspector@example.test", name: "Test Inspector" }, "inspector");
+    const { _id: inspectorId } = await User.findOne({ role: "inspector" }).select("_id").lean();
+    const admin = api.browser();
+    assert.equal((await admin.request("/admin/dashboard/inspectors")).status, 401);
+    assert.equal((await admin.post("/auth/login", login)).status, 200);
+
+    const date = "2025-04-01";
+    const createdAt = new Date("2025-03-31T18:30:00Z"); // Midnight in India
+    const earlier = new Date(createdAt.getTime() - 1);
+    const serviceRequestId = new mongoose.Types.ObjectId();
+    const base = { assignedInspectorId: inspectorId, createdAt };
+    // Include a booking without an offer, and offers without a role from older records.
+    await ServiceRequest.collection.insertMany([
+        { ...base, _id: serviceRequestId, bookingReference: "DONE", status: "completed" },
+        { ...base, bookingReference: "CANCEL", status: "cancelled" },
+        { ...base, bookingReference: "SCHEDULED", createdAt: earlier, scheduledDate: date, status: "inspector_assigned" },
+        { ...base, bookingReference: "OLD", createdAt: earlier, status: "completed" }
+    ]);
+    const offer = { inspectorId, serviceRequestId, createdAt };
+    await AssignmentRequest.collection.insertMany([
+        { ...offer, status: "accepted" },
+        { ...offer, role: "inspector", status: "completed" },
+        { ...offer, status: "rejected", createdAt: earlier, respondedAt: createdAt },
+        { ...offer, role: "technician", status: "pending" }
+    ]);
+
+    const result = await admin.request(`/admin/dashboard?period=date&date=${date}`);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.metrics.bookings, { total: 3, active: 1, completed: 1 });
+    assert.deepEqual(result.body.metrics.invoices, { total: 0, totalRevenue: 0 });
+    assert.deepEqual(result.body.metrics.enquiries, { total: 0, pending: 0 });
+    const [stats] = result.body.inspectorPerformance;
+    assert.equal(stats.acceptedCount, 2);
+    assert.equal(stats.completedCount, 1);
+    assert.equal(stats.rejectedCount, 1);
+    assert.equal(stats.pendingCount, 0);
+    const allTime = await admin.request("/admin/dashboard/inspectors");
+    assert.equal(allTime.body.inspectorPerformance[0].acceptedCount, 3);
+    assert.equal(allTime.body.inspectorPerformance[0].completedCount, 2);
 });

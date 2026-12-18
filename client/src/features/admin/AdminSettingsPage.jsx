@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { KeyRound, Laptop, Mail, MapPin, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading } from "@/components/ui/primitives";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, RequiredMark } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { api } from "@/lib/api";
 import { formatDate } from "./constants";
@@ -252,7 +252,7 @@ export function AdminSettingsPage() {
                         </div>
                         <form className="grid gap-4" onSubmit={saveProfile}>
                             <div className="field">
-                                <label htmlFor="admin-name">Full name</label>
+                                <label htmlFor="admin-name">Full name<RequiredMark /></label>
                                 <Input id="admin-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={100} />
                             </div>
                             <div className="field">
@@ -284,18 +284,18 @@ export function AdminSettingsPage() {
                         )}
                         <form className="grid gap-4" onSubmit={submitEmailChange}>
                             <div className="field">
-                                <label htmlFor="new-email">New email address</label>
+                                <label htmlFor="new-email">New email address<RequiredMark /></label>
                                 <Input id="new-email" type="email" required value={emailForm.newEmail}
                                     onChange={(e) => setEmailForm({ ...emailForm, newEmail: e.target.value })} />
                             </div>
                             <div className="field">
-                                <label htmlFor="email-cur-pwd">Current password</label>
+                                <label htmlFor="email-cur-pwd">Current password<RequiredMark /></label>
                                 <Input id="email-cur-pwd" type="password" required value={emailForm.currentPassword}
                                     onChange={(e) => setEmailForm({ ...emailForm, currentPassword: e.target.value })} />
                             </div>
                             {profile.mfaEnabled && (
                                 <div className="field">
-                                    <label htmlFor="email-mfa">Authenticator or recovery code</label>
+                                    <label htmlFor="email-mfa">Authenticator or recovery code<RequiredMark /></label>
                                     <Input id="email-mfa" required value={emailForm.mfaCode}
                                         onChange={(e) => setEmailForm({ ...emailForm, mfaCode: e.target.value })} />
                                 </div>
@@ -314,24 +314,24 @@ export function AdminSettingsPage() {
                     </p>
                     <form className="grid gap-4" onSubmit={submitPasswordChange}>
                         <div className="field">
-                            <label htmlFor="pwd-current">Current password</label>
+                            <label htmlFor="pwd-current">Current password<RequiredMark /></label>
                             <Input id="pwd-current" type="password" required value={pwdForm.currentPassword}
                                 onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })} />
                         </div>
                         <div className="field">
-                            <label htmlFor="pwd-new">New password</label>
+                            <label htmlFor="pwd-new">New password<RequiredMark /></label>
                             <Input id="pwd-new" type="password" required minLength={5} maxLength={128} value={pwdForm.newPassword}
                                 onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })} />
                             <span className="text-xs text-muted-foreground">Use 5 to 128 characters.</span>
                         </div>
                         <div className="field">
-                            <label htmlFor="pwd-confirm">Confirm new password</label>
+                            <label htmlFor="pwd-confirm">Confirm new password<RequiredMark /></label>
                             <Input id="pwd-confirm" type="password" required minLength={5} maxLength={128} value={pwdForm.confirmPassword}
                                 onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })} />
                         </div>
                         {profile.mfaEnabled && (
                             <div className="field">
-                                <label htmlFor="pwd-mfa">Authenticator or recovery code</label>
+                                <label htmlFor="pwd-mfa">Authenticator or recovery code<RequiredMark /></label>
                                 <Input id="pwd-mfa" required value={pwdForm.mfaCode}
                                     onChange={(e) => setPwdForm({ ...pwdForm, mfaCode: e.target.value })} />
                             </div>
@@ -378,12 +378,12 @@ export function AdminSettingsPage() {
                                 </div>
                                 <form className="grid gap-3" onSubmit={confirmMfaSetup}>
                                     <div className="field">
-                                        <label htmlFor="mfa-setup-pwd">Current password</label>
+                                        <label htmlFor="mfa-setup-pwd">Current password<RequiredMark /></label>
                                         <Input id="mfa-setup-pwd" type="password" required value={mfaConfirm.currentPassword}
                                             onChange={(e) => setMfaConfirm({ ...mfaConfirm, currentPassword: e.target.value })} />
                                     </div>
                                     <div className="field">
-                                        <label htmlFor="mfa-setup-code">6-digit code from app</label>
+                                        <label htmlFor="mfa-setup-code">6-digit code from app<RequiredMark /></label>
                                         <Input id="mfa-setup-code" inputMode="numeric" pattern="\d{6}" maxLength={6} required value={mfaConfirm.code}
                                             onChange={(e) => setMfaConfirm({ ...mfaConfirm, code: e.target.value })} />
                                     </div>
@@ -402,12 +402,12 @@ export function AdminSettingsPage() {
                                 </p>
                                 <form className="grid gap-3">
                                     <div className="field">
-                                        <label htmlFor="mfa-manage-pwd">Current password</label>
+                                        <label htmlFor="mfa-manage-pwd">Current password<RequiredMark /></label>
                                         <Input id="mfa-manage-pwd" type="password" required value={mfaManage.currentPassword}
                                             onChange={(e) => setMfaManage({ ...mfaManage, currentPassword: e.target.value })} />
                                     </div>
                                     <div className="field">
-                                        <label htmlFor="mfa-manage-code">Authenticator or recovery code</label>
+                                        <label htmlFor="mfa-manage-code">Authenticator or recovery code<RequiredMark /></label>
                                         <Input id="mfa-manage-code" required value={mfaManage.mfaCode}
                                             onChange={(e) => setMfaManage({ ...mfaManage, mfaCode: e.target.value })} />
                                     </div>
@@ -487,13 +487,13 @@ export function AdminSettingsPage() {
                             <h3 className="text-base font-semibold">Sign out from all other devices</h3>
                             <form className="grid gap-3" onSubmit={revokeOthers}>
                                 <div className="field">
-                                    <label htmlFor="revoke-pwd">Current password</label>
+                                    <label htmlFor="revoke-pwd">Current password<RequiredMark /></label>
                                     <Input id="revoke-pwd" type="password" required value={revokeOthersForm.currentPassword}
                                         onChange={(e) => setRevokeOthersForm({ ...revokeOthersForm, currentPassword: e.target.value })} />
                                 </div>
                                 {profile.mfaEnabled && (
                                     <div className="field">
-                                        <label htmlFor="revoke-mfa">Authenticator or recovery code</label>
+                                        <label htmlFor="revoke-mfa">Authenticator or recovery code<RequiredMark /></label>
                                         <Input id="revoke-mfa" required value={revokeOthersForm.mfaCode}
                                             onChange={(e) => setRevokeOthersForm({ ...revokeOthersForm, mfaCode: e.target.value })} />
                                     </div>

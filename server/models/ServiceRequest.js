@@ -60,6 +60,8 @@ const serviceRequestSchema = new mongoose.Schema({
     vehicleId: { type: mongoose.Schema.Types.ObjectId, ref: "CustomerVehicle", required: true },
     packageId: { type: mongoose.Schema.Types.ObjectId, ref: "ServicePackage", required: true },
     vehicleSnapshot: {
+        makeId: { type: mongoose.Schema.Types.ObjectId, ref: "VehicleMake", default: null },
+        modelId: { type: mongoose.Schema.Types.ObjectId, ref: "VehicleModel", default: null },
         makeName: { type: String, required: true },
         modelName: { type: String, required: true },
         vehicleCategory: { type: String, enum: VEHICLE_CATEGORIES, required: true },
@@ -76,6 +78,10 @@ const serviceRequestSchema = new mongoose.Schema({
         code: { type: String, required: true },
         name: { type: String, required: true },
         basePrice: { type: Number, required: true },
+        originalItemsSubtotal: { type: Number, default: 0 },
+        discountType: { type: String, enum: ["percent", "fixed"], default: "percent" },
+        discountValue: { type: Number, default: 0 },
+        discountAmount: { type: Number, default: 0 },
         currency: { type: String, enum: CURRENCIES, default: "INR" },
         estimatedDurationMinutes: { type: Number, required: true },
         categoryName: String,
@@ -133,6 +139,11 @@ const serviceRequestSchema = new mongoose.Schema({
         reason: { type: String, trim: true, maxlength: 300, default: "" }
     },
 
+    preferredTechnicianId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    preferredTechnicianSelectedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    preferredTechnicianSelectedAt: { type: Date, default: null },
+    technicianSelectionSource: { type: String, enum: ["auto", "inspector", "admin"], default: "auto" },
+
     assignedTechnicianId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null, index: true },
     assignedTechnicianDistanceKm: { type: Number, default: null },
     technicianAssignedAt: { type: Date, default: null },
@@ -152,6 +163,7 @@ const serviceRequestSchema = new mongoose.Schema({
 });
 
 serviceRequestSchema.index({ customerId: 1, createdAt: -1 });
+serviceRequestSchema.index({ customerId: 1, status: 1 });
 serviceRequestSchema.index({ assignedInspectorId: 1, status: 1 });
 serviceRequestSchema.index({ assignedTechnicianId: 1, status: 1 });
 

@@ -62,7 +62,7 @@ const createBrowser = (api, origin) => {
 };
 
 test("public services, multer car catalog, guest suggestions, and customer vehicles", { timeout: 240_000 }, async (suite) => {
-    const tempUploads = await fs.mkdtemp(path.join(os.tmpdir(), "carcare-uploads-"));
+    const tempUploads = await fs.mkdtemp(path.join(os.tmpdir(), "carsarthi-uploads-"));
     suite.after(() => fs.rm(tempUploads, { recursive: true, force: true }));
 
     const closeDatabase = await openAuthDatabase();
@@ -70,15 +70,15 @@ test("public services, multer car catalog, guest suggestions, and customer vehic
     const api = await openAuthApi({ ...authTestEnv, UPLOADS_DIR: tempUploads });
     suite.after(api.close);
 
-    assert.equal(await initializeAdmin({ name: "Catalog Admin", email: "catalog-admin@carcare.test", password }), true);
-    assert.equal(await seedRole({ name: "Garage Customer", email: "garage-customer@carcare.test", password }, "customer"), true);
+    assert.equal(await initializeAdmin({ name: "Catalog Admin", email: "catalog-admin@carsarthi.test", password }), true);
+    assert.equal(await seedRole({ name: "Garage Customer", email: "garage-customer@carsarthi.test", password }, "customer"), true);
 
     const admin = createBrowser(api, authTestEnv.CLIENT_URL);
     const customer = createBrowser(api, authTestEnv.CLIENT_URL);
     const guest = createBrowser(api, authTestEnv.CLIENT_URL);
 
-    assert.equal((await admin.post("/auth/login", { email: "catalog-admin@carcare.test", password })).status, 200);
-    assert.equal((await customer.post("/auth/login", { email: "garage-customer@carcare.test", password })).status, 200);
+    assert.equal((await admin.post("/auth/login", { email: "catalog-admin@carsarthi.test", password })).status, 200);
+    assert.equal((await customer.post("/auth/login", { email: "garage-customer@carsarthi.test", password })).status, 200);
 
     // 1. Admin creates active and inactive service packages; guest sees only active
     const cat = await admin.post("/admin/categories", { name: "General Service", displayOrder: 1, isActive: true });

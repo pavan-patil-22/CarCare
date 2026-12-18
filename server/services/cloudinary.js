@@ -5,7 +5,7 @@ export const isCloudinaryConfigured = (cfg) =>
 
 /**
  * Extracts the Cloudinary public_id from a secure delivery URL such as:
- * https://res.cloudinary.com/<cloud>/image/upload/v123456/carcare/models/abc123.png
+ * https://res.cloudinary.com/<cloud>/image/upload/v123456/carsarthi/models/abc123.png
  */
 export const extractCloudinaryPublicId = (publicUrl, cloudName = "") => {
     if (typeof publicUrl !== "string" || !publicUrl.startsWith("https://res.cloudinary.com/")) {
@@ -41,7 +41,7 @@ export const uploadImageToCloudinary = (buffer, subFolder, cfg, uploader = cloud
             reject(new Error("Cloudinary is not configured."));
             return;
         }
-        const baseFolder = (cfg.folder || "carcare").replace(/^\/+|\/+$/g, "");
+        const baseFolder = (cfg.folder || "carsarthi").replace(/^\/+|\/+$/g, "");
         const targetFolder = subFolder ? `${baseFolder}/${subFolder}` : baseFolder;
 
         const stream = uploader.upload_stream(

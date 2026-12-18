@@ -170,6 +170,7 @@ userSchema.index({ resetTokenHash: 1 }, { unique: true, sparse: true });
 userSchema.index({ invitationTokenHash: 1 }, { unique: true, sparse: true });
 userSchema.index({ pendingEmailTokenHash: 1 }, { unique: true, sparse: true });
 userSchema.index({ role: 1, status: 1 });
+userSchema.index({ role: 1, createdAt: -1 });
 userSchema.index({ bootstrapAdmin: 1 }, {
     unique: true,
     partialFilterExpression: { bootstrapAdmin: true }

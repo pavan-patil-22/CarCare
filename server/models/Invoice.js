@@ -28,6 +28,8 @@ const invoiceSchema = new mongoose.Schema({
         address: { type: String, required: true }
     },
     vehicleSnapshot: {
+        makeId: { type: mongoose.Schema.Types.ObjectId, default: null },
+        modelId: { type: mongoose.Schema.Types.ObjectId, default: null },
         makeName: { type: String, required: true },
         modelName: { type: String, required: true },
         vehicleCategory: { type: String, required: true },
@@ -55,6 +57,7 @@ const invoiceSchema = new mongoose.Schema({
         name: { type: String, required: true },
         amount: { type: Number, required: true, min: 0 },
         originalAmount: { type: Number, min: 0, default: null },
+        discountAmount: { type: Number, min: 0, default: 0 },
         planModified: { type: Boolean, default: false },
         retainedServices: { type: [String], default: [] },
         removedServices: { type: [String], default: [] }
@@ -77,5 +80,6 @@ const invoiceSchema = new mongoose.Schema({
 });
 
 invoiceSchema.index({ issuedAt: -1 });
+invoiceSchema.index({ customerId: 1, issuedAt: -1 });
 
 export const Invoice = mongoose.model("Invoice", invoiceSchema);

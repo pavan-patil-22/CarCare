@@ -6,7 +6,7 @@ import { createEmailService } from "../services/emailService.js";
 const env = {
     BREVO_API_KEY: "mock-api-key",
     BREVO_SENDER_EMAIL: "service@example.com",
-    BREVO_SENDER_NAME: "CarCare"
+    BREVO_SENDER_NAME: "CarSarthi"
 };
 
 const message = {
@@ -49,7 +49,7 @@ test("sends both formats and base64 attachments to Brevo and reports acceptance"
     assert.equal(request.headers["content-type"], "application/json");
     assert.ok(request.signal instanceof AbortSignal);
     assert.deepEqual(JSON.parse(request.body), {
-        sender: { email: "service@example.com", name: "CarCare" },
+        sender: { email: "service@example.com", name: "CarSarthi" },
         to: [message.recipient],
         subject: message.subject,
         htmlContent: message.htmlContent,

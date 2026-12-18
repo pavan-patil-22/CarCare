@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Inbox, Mail, Phone, RefreshCw, Search } from "lucide-react";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Textarea } from "@/components/ui/primitives";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, RequiredMark, Textarea } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { formatDate } from "./constants";
 
@@ -228,7 +228,7 @@ export function AdminEnquiriesPage() {
                         )}
                         <form onSubmit={sendEmailReply} className="grid gap-3 border-t border-border pt-4">
                             <div className="field">
-                                <label htmlFor="enquiry-reply">Write a reply</label>
+                                <label htmlFor="enquiry-reply">Write a reply<RequiredMark /></label>
                                 <Textarea id="enquiry-reply" value={draft} maxLength={2500} rows={4} disabled={sending}
                                     onChange={(event) => setDraft(event.target.value)} />
                             </div>

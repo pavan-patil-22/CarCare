@@ -20,7 +20,9 @@ const servicePackageSchema = new mongoose.Schema({
         type: [{ type: String, enum: VEHICLE_CATEGORIES }],
         validate: [(items) => Array.isArray(items) && items.length > 0, "Select at least one vehicle category."]
     },
-    basePrice: { type: Number, required: true, min: 0, max: 10_000_000 },
+    basePrice: { type: Number, default: 0, min: 0, max: 10_000_000 },
+    discountType: { type: String, enum: ["percent", "fixed"], default: "percent" },
+    discountValue: { type: Number, default: 0, min: 0, max: 10_000_000 },
     currency: { type: String, enum: CURRENCIES, default: "INR" },
     estimatedDurationMinutes: { type: Number, required: true, min: 15, max: 1440 },
     requiresInspection: { type: Boolean, default: true },

@@ -30,6 +30,7 @@ const assignmentRequestSchema = new mongoose.Schema({
 });
 
 assignmentRequestSchema.index({ inspectorId: 1, role: 1, status: 1, createdAt: -1 });
+assignmentRequestSchema.index({ status: 1, expiresAt: 1 });
 assignmentRequestSchema.index(
     { serviceRequestId: 1, role: 1, status: 1 },
     { unique: true, partialFilterExpression: { status: ASSIGNMENT_STATUS.PENDING } }

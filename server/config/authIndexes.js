@@ -1,6 +1,9 @@
 import mongoose from "mongoose";
 import User from "../models/User.js";
-import { AuthAudit, AuthLimit, AuthMfaChallenge, AuthSession, PendingRegistration } from "../models/auth.js";
+import { AuthAudit, AuthLimit, AuthMfaChallenge, AuthSession, PasswordChangeOtp, PendingRegistration } from "../models/auth.js";
+import { CatalogItem } from "../models/CatalogItem.js";
+import { CatalogItemRequest } from "../models/CatalogItemRequest.js";
+import { Enquiry } from "../models/Enquiry.js";
 import { Counter } from "../models/Counter.js";
 import { StaffProfile } from "../models/StaffProfile.js";
 import { ServiceCategory } from "../models/ServiceCategory.js";
@@ -26,11 +29,15 @@ export const ensureAuthIndexes = async () => {
         AuthLimit,
         AuthMfaChallenge,
         AuthSession,
+        PasswordChangeOtp,
         PendingRegistration,
         Counter,
         StaffProfile,
         ServiceCategory,
         ServicePackage,
+        CatalogItem,
+        CatalogItemRequest,
+        Enquiry,
         VehicleMake,
         VehicleModel,
         VehicleSuggestion,

@@ -3,6 +3,8 @@ import {
     CalendarDays, CarFront, CheckCircle2, ClipboardCheck, Clock, Eye, FileText, History, MapPin, Phone, RefreshCw, Search, ShieldCheck, UserCheck, UsersRound, Wrench
 } from "lucide-react";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
+import { TechnicianPicker } from "@/components/TechnicianPicker";
+import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal } from "@/components/ui/primitives";
 import { formatCurrency, formatDate } from "@/features/admin/constants";
 import { api } from "@/lib/api";
@@ -63,7 +65,7 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
     const technician = item.assignedTechnician;
     const pendingTechnician = !technician ? item.pendingTechnician : null;
     const activeInspector = inspector || pendingInspector;
-    const activeTechnician = technician || pendingTechnician;
+    const activeTechnician = technician || pendingTechnician || item.preferredTechnician;
     const report = item.inspectionReport;
 
     const tabs = [
@@ -345,6 +347,8 @@ export function AdminAssignmentsPage() {
     const [error, setError] = useState("");
     const [detailModal, setDetailModal] = useState({ open: false, item: null, focus: "all" });
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
+    const [techOptions, setTechOptions] = useState([]);
+    const [reassignModal, setReassignModal] = useState({ open: false, item: null, technicianId: "", saving: false });
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -356,14 +360,40 @@ export function AdminAssignmentsPage() {
             if (query) params.set("q", query);
             params.set("page", String(page));
             params.set("limit", "15");
-            const res = await api.get(`/admin/service-requests?${params.toString()}`);
+            const [res, techRes] = await Promise.all([
+                api.get(`/admin/service-requests?${params.toString()}`),
+                api.get("/admin/technicians/options").catch(() => ({ items: [] }))
+            ]);
             setData(res);
+            setTechOptions(techRes?.items || []);
         } catch (err) {
             setError(err.message);
         } finally {
             setLoading(false);
         }
     }, [scope, statusFilter, query, page]);
+
+    const openReassignModal = (item) => {
+        const currentId = item.assignedTechnician?.id || item.pendingTechnician?.id || item.preferredTechnician?.id || "";
+        setReassignModal({ open: true, item, technicianId: currentId, saving: false });
+    };
+
+    const submitReassignTechnician = async (e) => {
+        e.preventDefault();
+        if (!reassignModal.item || !reassignModal.technicianId) return;
+        setReassignModal((p) => ({ ...p, saving: true }));
+        try {
+            const res = await api.post(`/admin/service-requests/${reassignModal.item.id}/assign-technician`, {
+                technicianId: reassignModal.technicianId
+            });
+            toast.success(res.message);
+            setReassignModal({ open: false, item: null, technicianId: "", saving: false });
+            await load();
+        } catch (err) {
+            toast.error(err.message);
+            setReassignModal((p) => ({ ...p, saving: false }));
+        }
+    };
 
     useEffect(() => {
         void load();
@@ -547,7 +577,9 @@ export function AdminAssignmentsPage() {
                             expiresAt: pendingTechOffer.expiresAt
                         } : null);
                         const shownInsp = insp || pendingInsp;
-                        const shownTech = tech || pendingTech;
+                        const shownTech = tech || pendingTech || item.preferredTechnician;
+                        const rejectedTechOffer = item.offerHistory?.find((o) => o.role === "technician" && o.status === "rejected");
+                        const canChangeTech = !["completed", "cancelled", "quotation_rejected"].includes(item.status);
 
                         return (
                             <Card key={item.id} className="grid gap-4">
@@ -700,20 +732,37 @@ export function AdminAssignmentsPage() {
                                     {/* Technician */}
                                     <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-muted/20 p-4 text-xs">
                                         <div className="grid gap-2">
-                                            <div className="flex items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <span className="inline-flex items-center gap-1.5 font-semibold text-sm text-foreground">
                                                     <Wrench size={15} className="text-primary" aria-hidden="true" /> Technician
                                                 </span>
-                                                {item.completedAt ? (
-                                                    <Badge variant="success">Completed</Badge>
-                                                ) : tech ? (
-                                                    <Badge variant="info">Assigned</Badge>
-                                                ) : pendingTech ? (
-                                                    <Badge variant="warning">Pending Acceptance</Badge>
-                                                ) : (
-                                                    <Badge variant="neutral">Waiting</Badge>
-                                                )}
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                    {item.technicianSelectionSource === "inspector" && (
+                                                        <Badge variant="info">Selected by Inspector</Badge>
+                                                    )}
+                                                    {item.technicianSelectionSource === "admin" && (
+                                                        <Badge variant="info">Assigned by Admin</Badge>
+                                                    )}
+                                                    {item.completedAt ? (
+                                                        <Badge variant="success">Completed</Badge>
+                                                    ) : tech ? (
+                                                        <Badge variant="info">Assigned</Badge>
+                                                    ) : pendingTech ? (
+                                                        <Badge variant="warning">Pending Acceptance</Badge>
+                                                    ) : item.preferredTechnician ? (
+                                                        <Badge variant="neutral">Pre-selected</Badge>
+                                                    ) : (
+                                                        <Badge variant="neutral">Waiting</Badge>
+                                                    )}
+                                                </div>
                                             </div>
+
+                                            {rejectedTechOffer && (
+                                                <div className="rounded-lg border border-[#ebc9ce] bg-[#fff5f6] px-2.5 py-1.5 text-[11px] font-medium text-destructive">
+                                                    Rejected by {rejectedTechOffer.staffName || "Technician"}
+                                                    {rejectedTechOffer.rejectionReason ? ` — "${rejectedTechOffer.rejectionReason}"` : ""} · Reassign recommended
+                                                </div>
+                                            )}
 
                                             {shownTech ? (
                                                 <div className="grid gap-1.5">
@@ -722,12 +771,22 @@ export function AdminAssignmentsPage() {
                                                             Assigned / offered — awaiting acceptance{pendingTech.expiresAt ? ` (expires ${formatDate(pendingTech.expiresAt, true)})` : ""}
                                                         </div>
                                                     )}
+                                                    {!tech && !pendingTech && item.preferredTechnician && (
+                                                        <div className="rounded-lg border border-[#bed6fa] bg-[#f4f8ff] px-2.5 py-1.5 text-[11px] font-medium text-primary">
+                                                            {item.technicianSelectionSource === "inspector"
+                                                                ? "Inspector chose this technician (dispatches after customer approval)."
+                                                                : "Admin pre-selected this technician."}
+                                                        </div>
+                                                    )}
                                                     <div className="flex items-center gap-2.5">
                                                         <StaffMiniAvatar staff={shownTech} fallbackIcon={Wrench} />
                                                         <div className="min-w-0">
                                                             <div className="truncate text-sm font-semibold">{shownTech.name || "Nearby technician"}</div>
                                                             <div className="flex flex-wrap items-center gap-1.5">
                                                                 {shownTech.employeeId && <Badge variant="info">{shownTech.employeeId}</Badge>}
+                                                                {shownTech.activeCasesCount > 0 && (
+                                                                    <Badge variant="warning">{shownTech.activeCasesCount} active case(s)</Badge>
+                                                                )}
                                                                 {shownTech.distanceKm !== null && shownTech.distanceKm !== undefined && (
                                                                     <span className="text-muted-foreground">{shownTech.distanceKm} km</span>
                                                                 )}
@@ -762,10 +821,18 @@ export function AdminAssignmentsPage() {
                                                 </p>
                                             )}
                                         </div>
-                                        <Button type="button" variant="outline" className="min-h-8 w-full justify-center text-xs bg-white"
-                                            onClick={() => setDetailModal({ open: true, item, focus: "technician" })}>
-                                            View Technician Data
-                                        </Button>
+                                        <div className="flex flex-wrap gap-2">
+                                            <Button type="button" variant="outline" className="min-h-8 flex-1 justify-center text-xs bg-white"
+                                                onClick={() => setDetailModal({ open: true, item, focus: "technician" })}>
+                                                View Technician Data
+                                            </Button>
+                                            {canChangeTech && (
+                                                <Button type="button" variant="outline" className="min-h-8 flex-1 justify-center text-xs bg-white"
+                                                    onClick={() => openReassignModal(item)}>
+                                                    Change Technician
+                                                </Button>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                             </Card>
@@ -798,6 +865,33 @@ export function AdminAssignmentsPage() {
                 invoice={billModal.invoice}
                 pdfPath={billModal.invoice ? `/admin/invoices/${billModal.invoice.id}/pdf` : ""}
             />
+
+            <Modal
+                open={reassignModal.open}
+                onOpenChange={(open) => setReassignModal((p) => ({ ...p, open }))}
+                title="Change Assigned Technician"
+                description={reassignModal.item ? `Select a technician for ${reassignModal.item.bookingReference} (${reassignModal.item.vehicle?.makeName || ""} ${reassignModal.item.vehicle?.modelName || ""}).` : ""}
+                size="max-w-lg"
+            >
+                <form className="grid gap-4" onSubmit={submitReassignTechnician}>
+                    <TechnicianPicker
+                        id="admin-reassign-tech"
+                        label="Choose technician (with skills & active workload)"
+                        technicians={techOptions}
+                        allowAuto={false}
+                        value={reassignModal.technicianId}
+                        onChange={(techId) => setReassignModal((p) => ({ ...p, technicianId: techId }))}
+                    />
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setReassignModal({ open: false, item: null, technicianId: "", saving: false })}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" disabled={!reassignModal.technicianId || reassignModal.saving}>
+                            {reassignModal.saving ? "Updating…" : "Assign Technician"}
+                        </Button>
+                    </div>
+                </form>
+            </Modal>
         </div>
     );
 }

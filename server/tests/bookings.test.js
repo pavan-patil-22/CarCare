@@ -75,7 +75,7 @@ const createBrowser = (api, origin) => {
 };
 
 test("customer booking, saved default address, nearby inspector routing, and Rapido-style inspector reveal", { timeout: 240_000 }, async (suite) => {
-    const tempUploads = await fs.mkdtemp(path.join(os.tmpdir(), "carcare-booking-uploads-"));
+    const tempUploads = await fs.mkdtemp(path.join(os.tmpdir(), "carsarthi-booking-uploads-"));
     suite.after(() => fs.rm(tempUploads, { recursive: true, force: true }));
 
     const closeDatabase = await openAuthDatabase();
@@ -83,13 +83,13 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     const api = await openAuthApi({ ...authTestEnv, UPLOADS_DIR: tempUploads });
     suite.after(api.close);
 
-    assert.equal(await initializeAdmin({ name: "Dispatch Admin", email: "dispatch-admin@carcare.test", password }), true);
-    assert.equal(await seedRole({ name: "Booking Customer", email: "booking-customer@carcare.test", password }, "customer"), true);
+    assert.equal(await initializeAdmin({ name: "Dispatch Admin", email: "dispatch-admin@carsarthi.test", password }), true);
+    assert.equal(await seedRole({ name: "Booking Customer", email: "booking-customer@carsarthi.test", password }, "customer"), true);
 
     const admin = createBrowser(api, authTestEnv.CLIENT_URL);
     const customer = createBrowser(api, authTestEnv.CLIENT_URL);
-    assert.equal((await admin.post("/auth/login", { email: "dispatch-admin@carcare.test", password })).status, 200);
-    assert.equal((await customer.post("/auth/login", { email: "booking-customer@carcare.test", password })).status, 200);
+    assert.equal((await admin.post("/auth/login", { email: "dispatch-admin@carsarthi.test", password })).status, 200);
+    assert.equal((await customer.post("/auth/login", { email: "booking-customer@carsarthi.test", password })).status, 200);
 
     // Admin creates category, package, company, model, and invites two inspectors
     const cat = await admin.post("/admin/categories", { name: "Inspection & Service", displayOrder: 1, isActive: true });
@@ -141,8 +141,8 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
         return { browser, staff: inv.body.staff };
     };
 
-    const near = await inviteAndActivate("Near Inspector", "near@carcare.test");
-    const far = await inviteAndActivate("Far Inspector", "far@carcare.test");
+    const near = await inviteAndActivate("Near Inspector", "near@carsarthi.test");
+    const far = await inviteAndActivate("Far Inspector", "far@carsarthi.test");
 
     // Near inspector sets location ~1.5km from Indiranagar [12.9716, 77.5946]
     assert.equal((await near.browser.patch("/inspector/availability", {
@@ -196,6 +196,21 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.equal(past.body.code, "INVALID_SCHEDULE");
     const invalid = await customer.post("/customer/bookings", { ...bookingInput, scheduledDate: "2099-02-30" });
     assert.equal(invalid.body.code, "INVALID_SCHEDULE");
+    const coverage = { maxServiceRadiusKm: 5, serviceCenter: { lat: 12.9716, lng: 77.5946 } };
+    const checkPath = "/customer/bookings/check-coverage";
+    const farPoint = { lat: 13.1986, lng: 77.7066 };
+    assert.deepEqual((await customer.post(checkPath, farPoint)).body, { covered: true });
+    assert.equal((await admin.patch("/admin/settings/service", coverage)).status, 200);
+    assert.equal((await customer.post(checkPath, { lat: null, lng: 0 })).status, 400);
+    assert.deepEqual((await customer.post(checkPath, coverage.serviceCenter)).body, { covered: true });
+    assert.deepEqual((await customer.post(checkPath, farPoint)).body, { covered: false });
+    const outside = await customer.post("/customer/bookings", {
+        ...bookingInput, location: { ...bookingInput.location, ...farPoint }
+    });
+    assert.equal(outside.status, 400);
+    assert.equal(outside.body.code, "OUTSIDE_SERVICE_AREA");
+    assert.equal((await customer.get("/customer/bookings")).body.items.length, 0);
+    assert.equal(await CustomerAddress.countDocuments(), 0);
     const bookingRes = await customer.post("/customer/bookings", bookingInput);
     assert.equal(bookingRes.status, 201);
     assert.equal(bookingRes.body.booking.status, "inspector_offered");
@@ -235,6 +250,13 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.equal(assigned.assignedInspector.employeeId, far.staff.employeeId);
     assert.ok(assigned.assignedInspector.distanceKm > 10);
     assert.match(assigned.inspectionOtp, /^\d{6}$/);
+    const home = await customer.get("/customer/dashboard");
+    assert.equal(home.status, 200);
+    assert.equal(home.body.vehicles[0].id, veh.body.vehicle.id);
+    assert.equal(home.body.bookings[0].vehicleId, veh.body.vehicle.id);
+    assert.equal(home.body.bookings[0].inspectionOtp, assigned.inspectionOtp);
+    assert.doesNotMatch(JSON.stringify(home.body), /OtpHash|OtpEnc|customerNotes|assignedInspector/);
+    assert.equal((await near.browser.get("/customer/dashboard")).status, 403);
 
     // Verify pre-existing inspector_assigned booking without OTP gets backfilled automatically
     const { ServiceRequest } = await import("../models/ServiceRequest.js");
@@ -249,7 +271,7 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     // Invite & make a Technician available before inspector submits report
     const techInv = await admin.post("/admin/staff/technician", {
         name: "Near Technician",
-        email: "near-tech@carcare.test",
+        email: "near-tech@carsarthi.test",
         phone: "+919800002222",
         yearsOfExperience: 7,
         skills: ["Brake Service", "General Maintenance"],
@@ -257,11 +279,11 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
         serviceAreas: ["Bengaluru"]
     });
     assert.equal(techInv.status, 201);
-    const techMsg = api.messages.find((m) => m.recipient === "near-tech@carcare.test");
+    const techMsg = api.messages.find((m) => m.recipient === "near-tech@carsarthi.test");
     const techToken = techMsg.textContent.match(/#token=([a-zA-Z\d_-]{43})/)[1];
     const techBrowser = createBrowser(api, authTestEnv.CLIENT_URL);
     assert.equal((await techBrowser.post("/auth/invitation/accept", { token: techToken, password, confirmPassword: password })).status, 200);
-    assert.equal((await techBrowser.post("/auth/login", { email: "near-tech@carcare.test", password })).status, 200);
+    assert.equal((await techBrowser.post("/auth/login", { email: "near-tech@carsarthi.test", password })).status, 200);
     assert.equal((await techBrowser.patch("/inspector/availability", { availabilityStatus: "available" })).status, 403);
     assert.equal((await techBrowser.patch("/technician/availability", {
         availabilityStatus: "available",
@@ -302,6 +324,10 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.equal(custAfterReport.quotationDecision.decision, "pending");
     assert.equal(custAfterReport.inspectionOtp, null);
     assert.equal(custAfterReport.inspectionReport.estimatedTotalCost, 2700);
+    const summary = (await customer.get("/customer/dashboard")).body.bookings[0];
+    assert.deepEqual(summary.quote, custAfterReport.quote);
+    assert.equal(summary.inspectionOtp, null);
+    assert.equal(summary.inspectionReport, undefined);
     assert.equal(custAfterReport.inspectionReport.requiredParts[0].name, "Front Brake Pad Set");
     const updates = await customer.get("/customer/bookings/updates");
     assert.equal(updates.status, 200);
@@ -332,6 +358,7 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.equal(custWithTech.status, "technician_assigned");
     assert.equal(custWithTech.assignedTechnician.name, "Near Technician");
     assert.match(custWithTech.serviceOtp, /^\d{6}$/);
+    assert.equal((await customer.get("/customer/dashboard")).body.bookings[0].serviceOtp, custWithTech.serviceOtp);
 
     const completeRes = await techBrowser.post(`/technician/assignments/${techAssignId}/complete`, {
         otp: custWithTech.serviceOtp,
@@ -360,12 +387,38 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.ok(finalBooking.completedAt);
     assert.equal(finalBooking.invoice.invoiceNumber, invoice.invoiceNumber);
 
+    const billed = (await customer.get("/customer/dashboard")).body;
+    assert.equal(billed.invoices[0].id, invoice.id);
+    assert.equal(billed.invoices[0].totalAmount, invoice.totalAmount);
+    assert.equal(billed.invoices[0].customerSnapshot, undefined);
+    const detailPath = `/customer/invoices/${invoice.id}`;
+    assert.deepEqual((await customer.get(detailPath)).body.invoice, finalBooking.invoice);
+    await seedRole({ name: "Other Customer", email: "separate@carsarthi.test", password }, "customer");
+    const other = createBrowser(api, authTestEnv.CLIENT_URL);
+    assert.equal((await other.post("/auth/login", { email: "separate@carsarthi.test", password })).status, 200);
+    assert.equal((await other.get(detailPath)).status, 404);
+    assert.deepEqual((await other.get("/customer/dashboard")).body, { vehicles: [], bookings: [], invoices: [] });
+
+    const overview = (await admin.get("/admin/dashboard")).body;
+    assert.deepEqual(overview.metrics.bookings, { total: 1, active: 0, completed: 1 });
+    assert.deepEqual(overview.metrics.invoices, { total: 1, totalRevenue: invoice.totalAmount });
+    assert.equal(overview.metrics.customers.active, 2);
+    assert.equal((await customer.get("/admin/dashboard/inspectors")).status, 403);
+    assert.deepEqual((await admin.get("/admin/dashboard/inspectors")).body.inspectorPerformance, overview.inspectorPerformance);
+    const staff = (await admin.get("/admin/staff/inspector?q=OBD&serviceArea=Bengaluru&limit=1")).body;
+    assert.equal(staff.pagination.total, 2);
+    assert.equal(staff.items.length, 1);
+    assert.deepEqual(staff.performanceSummary, { acceptedCount: 1, rejectedCount: 1, completedCount: 1, pendingCount: 0 });
+    const inspectorDetails = (await admin.get(`/admin/staff/inspector/${far.staff.id}`)).body.staff;
+    assert.equal(inspectorDetails.performance.completedCount, 1);
+    assert.equal(inspectorDetails.performance.rejectedCount, 0);
+
     const freedTech = await StaffProfile.findOne({ employeeId: techInv.body.staff.employeeId }).lean();
     assert.equal(freedTech.availabilityStatus, "available");
 
     // Invoice email includes PDF attachment
     const invoiceEmail = api.messages.find((m) =>
-        m.recipient === "booking-customer@carcare.test"
+        m.recipient === "booking-customer@carsarthi.test"
         && m.subject === "Your service invoice is attached"
         && m.textContent.includes(invoice.invoiceNumber)
     );

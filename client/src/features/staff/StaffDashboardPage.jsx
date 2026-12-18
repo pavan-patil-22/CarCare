@@ -5,14 +5,16 @@ import {
 } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import { BarChartCard, DonutChartCard } from "@/components/DashboardCharts";
+import { DashboardFilterBar } from "@/components/DashboardFilterBar";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
 import { buildGoogleMapsLinks } from "@/components/LocationPickerMap";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
-import { ConfirmActionModal, formatCurrency, formatDate } from "@/features/admin/constants";
+import { ConfirmActionModal, formatCurrency, formatDate, VEHICLE_CATEGORY_OPTIONS } from "@/features/admin/constants";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { DashboardShortcut } from "@/features/dashboard/DashboardShortcut";
 import { useDashboardCountRefresh } from "@/features/dashboard/useDashboardAlerts";
 import { api } from "@/lib/api";
+import { getIndiaTodayIso, getPeriodDateBounds, matchesPeriodBounds } from "@/lib/dashboardFilter";
 
 function MetricTile({ title, value, subtitle, icon: Icon, active, onClick }) {
     return (
@@ -46,6 +48,15 @@ export function StaffDashboardPage({ role = "inspector" }) {
     const [busyId, setBusyId] = useState(null);
     const [rejectModal, setRejectModal] = useState({ open: false, offer: null, busy: false });
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
+    const todayIso = getIndiaTodayIso();
+    const [filters, setFilters] = useState({
+        period: "all",
+        date: todayIso,
+        month: todayIso.slice(0, 7),
+        q: "",
+        timeSlot: "",
+        vehicleCategory: ""
+    });
 
     const load = useCallback(async (silent = false, signal) => {
         if (!silent) {
@@ -106,12 +117,39 @@ export function StaffDashboardPage({ role = "inspector" }) {
         }
     };
 
-    const pending = assignments.incoming || [];
-    const inProcessQueue = assignments.assigned || [];
-    const history = assignments.history || [];
+    const allPending = assignments.incoming || [];
+    const allInProcessQueue = assignments.assigned || [];
+    const allHistory = assignments.history || [];
+    const bounds = getPeriodDateBounds(filters);
+    const q = filters.q.trim().toLowerCase();
+
+    const matchesOffer = (item) => {
+        const b = item.booking;
+        if (!matchesPeriodBounds([b?.scheduledDate, item.respondedAt, item.createdAt, b?.completedAt], bounds)) return false;
+        if (filters.timeSlot && b?.timeSlot !== filters.timeSlot) return false;
+        if (filters.vehicleCategory && b?.vehicleSnapshot?.vehicleCategory !== filters.vehicleCategory) return false;
+        if (q) {
+            const hay = [
+                b?.bookingReference,
+                b?.customer?.name,
+                b?.packageSnapshot?.name,
+                b?.vehicleSnapshot?.makeName,
+                b?.vehicleSnapshot?.modelName,
+                b?.location?.label,
+                b?.location?.formattedAddress
+            ].join(" ").toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    };
+
+    const pending = allPending.filter(matchesOffer);
+    const inProcessQueue = allInProcessQueue.filter(matchesOffer);
+    const history = allHistory.filter(matchesOffer);
     const showCounts = !loading && !error;
     const completed = history.filter((item) => item.status === "completed");
     const closedOther = history.filter((item) => item.status !== "completed");
+    const hasActiveFilters = Boolean(filters.period !== "all" || filters.q || filters.timeSlot || filters.vehicleCategory);
 
     const totalCompletedValue = isInspector
         ? completed.reduce((sum, item) => sum + Number(item.booking?.inspectionReport?.estimatedTotalCost || 0), 0)
@@ -155,9 +193,9 @@ export function StaffDashboardPage({ role = "inspector" }) {
                 <div role="group" aria-label="Dashboard shortcuts" className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" onClick={() => void load(false)}><RefreshCw size={15} /> Refresh</Button>
                     <Button asChild variant="outline"><Link to={`/${role}/availability`}>Set Work Location</Link></Button>
-                    <DashboardShortcut to={incomingPath} count={showCounts ? pending.length : null}>Incoming</DashboardShortcut>
-                    <DashboardShortcut to={assignedPath} count={showCounts ? inProcessQueue.length : null}>Open Active Queue</DashboardShortcut>
-                    <DashboardShortcut to={historyPath} count={showCounts ? history.length : null}>{isInspector ? "Inspection History" : "Service History"}</DashboardShortcut>
+                    <DashboardShortcut to={incomingPath} count={showCounts ? allPending.length : null}>Incoming</DashboardShortcut>
+                    <DashboardShortcut to={assignedPath} count={showCounts ? allInProcessQueue.length : null}>Open Active Queue</DashboardShortcut>
+                    <DashboardShortcut to={historyPath} count={showCounts ? allHistory.length : null}>{isInspector ? "Inspection History" : "Service History"}</DashboardShortcut>
                 </div>
             </Card>
 
@@ -167,6 +205,46 @@ export function StaffDashboardPage({ role = "inspector" }) {
                 <Loading label={`Loading ${role} workload & queue…`} />
             ) : (
                 <>
+                    <DashboardFilterBar
+                        period={filters.period}
+                        date={filters.date}
+                        month={filters.month}
+                        q={filters.q}
+                        periodLabel={bounds.label}
+                        hasActiveFilters={hasActiveFilters}
+                        searchPlaceholder="Search booking ref, customer, car, or area…"
+                        searchAriaLabel={`Search ${role} dashboard`}
+                        onPeriodChange={(period) => setFilters((p) => ({ ...p, period }))}
+                        onDateChange={(date) => setFilters((p) => ({ ...p, date }))}
+                        onMonthChange={(month) => setFilters((p) => ({ ...p, month }))}
+                        onQueryChange={(qVal) => setFilters((p) => ({ ...p, q: qVal }))}
+                        onReset={() => setFilters({ period: "all", date: todayIso, month: todayIso.slice(0, 7), q: "", timeSlot: "", vehicleCategory: "" })}
+                        selects={[
+                            {
+                                id: `${role}-dash-slot`,
+                                ariaLabel: "Filter by time slot",
+                                value: filters.timeSlot,
+                                onChange: (timeSlot) => setFilters((p) => ({ ...p, timeSlot })),
+                                options: [
+                                    ["", "All time slots"],
+                                    ["09:00-12:00", "Morning (09:00–12:00)"],
+                                    ["12:00-15:00", "Afternoon (12:00–15:00)"],
+                                    ["15:00-18:00", "Evening (15:00–18:00)"]
+                                ]
+                            },
+                            {
+                                id: `${role}-dash-category`,
+                                ariaLabel: "Filter by vehicle type",
+                                value: filters.vehicleCategory,
+                                onChange: (vehicleCategory) => setFilters((p) => ({ ...p, vehicleCategory })),
+                                options: [
+                                    ["", "All vehicle types"],
+                                    ...VEHICLE_CATEGORY_OPTIONS
+                                ]
+                            }
+                        ]}
+                    />
+
                     {/* 4 Interactive KPI Cards */}
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <MetricTile

@@ -8,6 +8,8 @@ import { audit, condition, digest, equal, fail, isToken, randomToken, sign } fro
 import { describeUserAgent } from "../utills/mfa.js";
 
 const CSRF_LIFETIME = IDLE_SESSION;
+// Coalesce activity writes during page loads. Never cache account or session checks.
+const SESSION_TOUCH_INTERVAL = 30_000;
 
 export const readAuthCookies = (req, res, next) => {
     req.authCookies = parse(req.headers.cookie || "");
@@ -89,37 +91,51 @@ export const endSession = async (req, res, config) => {
     res.clearCookie(config.csrfCookie, config.cookieOptions);
 };
 
+const rejectSession = (res, config, isSuspended = false) => {
+    res.clearCookie(config.sessionCookie, config.cookieOptions);
+    res.clearCookie(config.csrfCookie, config.cookieOptions);
+    if (isSuspended) return fail(res, 403, "ACCOUNT_SUSPENDED", "This account is suspended.");
+    return fail(res, 401, "SESSION_EXPIRED", "Your session ended. Sign in again.");
+};
+
 export const requireAuth = (config) => async (req, res, next) => {
     const token = sessionToken(req, config);
     if (!token) return fail(res, 401, "AUTH_REQUIRED", "Sign in to continue.");
 
-    const now = Date.now();
-    const session = await AuthSession.findOne({
-        _id: digest(token),
-        expiresAt: condition("$gt", new Date(now)),
-        absoluteExpiresAt: condition("$gt", new Date(now))
-    }).lean();
+    const now = new Date();
+    // Aggregation bypasses schema select:false, so explicitly allow only the fields we use.
+    const [session] = await AuthSession.aggregate([
+        { $match: { _id: digest(token), expiresAt: { $gt: now }, absoluteExpiresAt: { $gt: now } } },
+        { $lookup: { from: User.collection.name, localField: "userId", foreignField: "_id", as: "account" } },
+        { $project: {
+            userId: 1, authVersion: 1, lastActiveAt: 1, expiresAt: 1, absoluteExpiresAt: 1,
+            "account._id": 1, "account.name": 1, "account.email": 1, "account.phone": 1,
+            "account.role": 1, "account.status": 1, "account.isEmailVerified": 1,
+            "account.mfaEnabled": 1, "account.authVersion": 1
+        } }
+    ]);
 
-    const user = session && await User.findById(session.userId).select("+authVersion +bootstrapAdmin").lean();
+    const user = session?.account[0];
     const isSuspended = user?.status === ACCOUNT_STATUS.SUSPENDED;
     const isMfaGated = user?.role === ROLES.ADMIN && config.production && !user?.mfaEnabled;
     const sessionIsValid = user && user.status === ACCOUNT_STATUS.ACTIVE && user.isEmailVerified &&
         !isMfaGated && session.authVersion === (user.authVersion ?? 0);
 
-    if (sessionIsValid) {
-        const updated = await AuthSession.updateOne({
-            _id: session._id,
-            expiresAt: condition("$gt", new Date()),
-            absoluteExpiresAt: condition("$gt", new Date())
-        }, {
-            $set: { lastActiveAt: new Date() },
-            $max: { expiresAt: new Date(Math.min(Date.now() + IDLE_SESSION, session.absoluteExpiresAt.getTime())) }
-        });
-        if (updated.matchedCount) {
-            req.user = user;
-            req.sessionId = session._id;
-            return next();
+    const checkedAt = new Date();
+    if (sessionIsValid && session.expiresAt > checkedAt && session.absoluteExpiresAt > checkedAt) {
+        if (!session.lastActiveAt || checkedAt - session.lastActiveAt >= SESSION_TOUCH_INTERVAL) {
+            const expiresAt = new Date(Math.min(checkedAt.getTime() + IDLE_SESSION, session.absoluteExpiresAt.getTime()));
+            const updated = await AuthSession.updateOne({
+                _id: session._id,
+                authVersion: session.authVersion,
+                expiresAt: condition("$gt", checkedAt),
+                absoluteExpiresAt: condition("$gt", checkedAt)
+            }, { $max: { lastActiveAt: checkedAt, expiresAt } });
+            if (!updated.matchedCount) return rejectSession(res, config);
         }
+        req.user = user;
+        req.sessionId = session._id;
+        return next();
     }
 
     if (session && !sessionIsValid) {
@@ -127,10 +143,7 @@ export const requireAuth = (config) => async (req, res, next) => {
         await AuthSession.deleteMany(filter);
         await audit("session_revoked", session.userId);
     }
-    res.clearCookie(config.sessionCookie, config.cookieOptions);
-    res.clearCookie(config.csrfCookie, config.cookieOptions);
-    if (isSuspended) return fail(res, 403, "ACCOUNT_SUSPENDED", "This account is suspended.");
-    return fail(res, 401, "SESSION_EXPIRED", "Your session ended. Sign in again.");
+    return rejectSession(res, config, isSuspended);
 };
 
 export const allowRoles = (...roles) => (req, res, next) => {

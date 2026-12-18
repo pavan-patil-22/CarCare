@@ -63,7 +63,7 @@ const resolvePackageCatalogItems = async (includedItemsInput = [], checklistInpu
     return { includedItems, calculatedItemsTotal, mergedChecklist };
 };
 
-const serializePackage = (pkg, category) => ({
+const serializePackage = (pkg, category, catalogMap = null) => ({
     id: String(pkg._id),
     code: pkg.code,
     name: pkg.name,
@@ -74,18 +74,30 @@ const serializePackage = (pkg, category) => ({
     summary: pkg.summary ?? "",
     description: pkg.description,
     vehicleCategories: pkg.vehicleCategories ?? [],
-    basePrice: pkg.basePrice,
+    basePrice: Number(pkg.basePrice ?? 0),
+    discountType: pkg.discountType ?? "percent",
+    discountValue: Number(pkg.discountValue ?? 0),
     currency: pkg.currency ?? "INR",
     estimatedDurationMinutes: pkg.estimatedDurationMinutes,
     requiresInspection: Boolean(pkg.requiresInspection),
     includedChecklist: pkg.includedChecklist ?? [],
-    includedItems: (pkg.includedItems ?? []).map((item) => ({
-        catalogItemId: item.catalogItemId ? String(item.catalogItemId) : null,
-        name: item.name,
-        itemType: item.itemType || "service",
-        unitPrice: Number(item.unitPrice ?? 0),
-        quantity: Number(item.quantity ?? 1)
-    })),
+    includedItems: (pkg.includedItems ?? []).map((item) => {
+        const liveCat = item.catalogItemId ? catalogMap?.get(String(item.catalogItemId)) : null;
+        return {
+            catalogItemId: item.catalogItemId ? String(item.catalogItemId) : null,
+            name: liveCat?.name ?? item.name,
+            itemType: liveCat?.itemType ?? item.itemType ?? "service",
+            unitPrice: Number(liveCat?.unitPrice ?? item.unitPrice ?? 0),
+            vehiclePrices: (liveCat?.vehiclePrices ?? []).map((vp) => ({
+                makeId: String(vp.makeId),
+                modelId: String(vp.modelId),
+                makeName: vp.makeName,
+                modelName: vp.modelName,
+                unitPrice: Number(vp.unitPrice ?? 0)
+            })),
+            quantity: Number(item.quantity ?? 1)
+        };
+    }),
     calculatedItemsTotal: Number(pkg.calculatedItemsTotal ?? 0),
     recommendedIntervalKm: pkg.recommendedIntervalKm ?? null,
     recommendedIntervalMonths: pkg.recommendedIntervalMonths ?? null,
@@ -202,19 +214,21 @@ export const adminCatalogHandlers = () => ({
             filter.$or = [{ name: pattern }, { code: pattern }, { summary: pattern }];
         }
 
-        const [total, packages, categories] = await Promise.all([
+        const [total, packages, categories, catalogItems] = await Promise.all([
             ServicePackage.countDocuments(filter),
             ServicePackage.find(filter)
                 .sort({ isActive: -1, isFeatured: -1, createdAt: -1 })
                 .skip((page - 1) * limit)
                 .limit(limit)
                 .lean(),
-            ServiceCategory.find().lean()
+            ServiceCategory.find().lean(),
+            CatalogItem.find().lean()
         ]);
         const categoryMap = new Map(categories.map((c) => [String(c._id), c]));
+        const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
 
         return res.json({
-            items: packages.map((pkg) => serializePackage(pkg, categoryMap.get(String(pkg.categoryId)))),
+            items: packages.map((pkg) => serializePackage(pkg, categoryMap.get(String(pkg.categoryId)), catalogMap)),
             pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) }
         });
     },
@@ -225,12 +239,19 @@ export const adminCatalogHandlers = () => ({
 
         const pkg = await ServicePackage.findById(id).lean();
         if (!pkg) return fail(res, 404, "NOT_FOUND", "Service package not found.");
-        const category = await ServiceCategory.findById(pkg.categoryId).lean();
-        return res.json({ servicePackage: serializePackage(pkg, category) });
+        const [category, catalogItems] = await Promise.all([
+            ServiceCategory.findById(pkg.categoryId).lean(),
+            CatalogItem.find().lean()
+        ]);
+        const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
+        return res.json({ servicePackage: serializePackage(pkg, category, catalogMap) });
     },
 
     createPackage: async (req, res) => {
         const input = req.input;
+        if (input.discountType === "percent" && Number(input.discountValue || 0) > 100) {
+            return fail(res, 400, "VALIDATION_ERROR", "Percentage discount cannot exceed 100%.");
+        }
         const category = await ServiceCategory.findById(input.categoryId).lean();
         if (!category) return fail(res, 400, "INVALID_CATEGORY", "Select a valid service category.");
 
@@ -246,6 +267,7 @@ export const adminCatalogHandlers = () => ({
 
         const created = await ServicePackage.create({
             ...input,
+            basePrice: includedItems.length > 0 ? 0 : Number(input.basePrice ?? 0),
             includedItems,
             calculatedItemsTotal,
             includedChecklist: mergedChecklist,
@@ -263,7 +285,9 @@ export const adminCatalogHandlers = () => ({
             metadata: { packageCode: created.code }
         });
 
-        return res.status(201).json({ servicePackage: serializePackage(created.toObject(), category) });
+        const catalogItems = await CatalogItem.find().lean();
+        const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
+        return res.status(201).json({ servicePackage: serializePackage(created.toObject(), category, catalogMap) });
     },
 
     updatePackage: async (req, res) => {
@@ -271,6 +295,9 @@ export const adminCatalogHandlers = () => ({
         if (!mongoose.Types.ObjectId.isValid(id)) return fail(res, 404, "NOT_FOUND", "Service package not found.");
 
         const input = req.input;
+        if (input.discountType === "percent" && Number(input.discountValue || 0) > 100) {
+            return fail(res, 400, "VALIDATION_ERROR", "Percentage discount cannot exceed 100%.");
+        }
         const category = await ServiceCategory.findById(input.categoryId).lean();
         if (!category) return fail(res, 400, "INVALID_CATEGORY", "Select a valid service category.");
 
@@ -288,7 +315,15 @@ export const adminCatalogHandlers = () => ({
 
         const updated = await ServicePackage.findByIdAndUpdate(
             id,
-            { ...input, includedItems, calculatedItemsTotal, includedChecklist: mergedChecklist, slug, updatedBy: req.user._id },
+            {
+                ...input,
+                basePrice: includedItems.length > 0 ? 0 : Number(input.basePrice ?? 0),
+                includedItems,
+                calculatedItemsTotal,
+                includedChecklist: mergedChecklist,
+                slug,
+                updatedBy: req.user._id
+            },
             { returnDocument: "after", runValidators: true }
         ).lean();
         if (!updated) return fail(res, 404, "NOT_FOUND", "Service package not found.");
@@ -301,7 +336,9 @@ export const adminCatalogHandlers = () => ({
             metadata: { packageCode: updated.code }
         });
 
-        return res.json({ servicePackage: serializePackage(updated, category) });
+        const catalogItems = await CatalogItem.find().lean();
+        const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
+        return res.json({ servicePackage: serializePackage(updated, category, catalogMap) });
     },
 
     setPackageStatus: async (req, res) => {

@@ -18,3 +18,11 @@ export const haversineDistanceKm = (lat1, lng1, lat2, lng2, { exact = false } = 
     const distance = EARTH_RADIUS_KM * c;
     return exact ? distance : Math.round(distance * 10) / 10;
 };
+
+export const isInServiceArea = (location, { maxServiceRadiusKm, serviceCenter }) => {
+    if (maxServiceRadiusKm === null || !serviceCenter) return true;
+    const distance = haversineDistanceKm(
+        serviceCenter.lat, serviceCenter.lng, location?.lat, location?.lng, { exact: true }
+    );
+    return distance !== null && distance <= maxServiceRadiusKm;
+};

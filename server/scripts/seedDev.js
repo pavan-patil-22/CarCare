@@ -8,7 +8,7 @@ await runSeed(async () => {
     const roles = [ROLES.ADMIN, ROLES.CUSTOMER, ROLES.INSPECTOR, ROLES.TECHNICIAN];
     const accounts = roles.map((role) => [role, parseAccount({
         name: `Development ${role}`,
-        email: `${role}@carcare.example.test`,
+        email: `${role}@carsarthi.example.test`,
         password: process.env[`DEV_${role.toUpperCase()}_PASSWORD`]
     })]);
 

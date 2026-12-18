@@ -1,17 +1,33 @@
 import { Check } from "lucide-react";
 import { Modal } from "@/components/ui/primitives";
 import { formatCurrency, VEHICLE_CATEGORY_OPTIONS } from "@/features/admin/constants";
+import { resolvePackagePricing } from "@/lib/pricing";
 
 const categoryLabels = Object.fromEntries(VEHICLE_CATEGORY_OPTIONS);
 const numberFormat = new Intl.NumberFormat("en-IN");
 
-export function BookingPackageDetails({ service, onClose, onCloseAutoFocus, action }) {
+export function BookingPackageDetails({ service, vehicle = null, hidePrices = false, onClose, onCloseAutoFocus, action }) {
+    const pricing = service && !hidePrices ? resolvePackagePricing(service, vehicle) : null;
+    const displayItems = pricing?.items?.length ? pricing.items : (service?.includedItems || []);
+    const carLabel = vehicle
+        ? [vehicle.makeName, vehicle.modelName || vehicle.name].filter(Boolean).join(" ")
+        : "";
+
     const interval = [
         service?.recommendedIntervalKm > 0 && `${numberFormat.format(service.recommendedIntervalKm)} km`,
         service?.recommendedIntervalMonths > 0 && `${service.recommendedIntervalMonths} months`
     ].filter(Boolean);
     const facts = [
-        ["Base price", formatCurrency(service?.basePrice, service?.currency)],
+        [
+            carLabel ? `Package price (${carLabel})` : "Package price",
+            hidePrices
+                ? "Select a car to see price"
+                : formatCurrency(pricing?.finalPrice ?? service?.basePrice, service?.currency)
+        ],
+        ...(pricing?.discountAmount > 0 ? [[
+            "Package discount",
+            `${service?.discountType === "fixed" ? formatCurrency(service.discountValue, service?.currency) : `${service?.discountValue}%`} (−${formatCurrency(pricing.discountAmount, service?.currency)})`
+        ]] : []),
         ["Estimated duration", `${service?.estimatedDurationMinutes} min`],
         ["Service category", service?.categoryName],
         ["Package code", service?.code],
@@ -36,19 +52,33 @@ export function BookingPackageDetails({ service, onClose, onCloseAutoFocus, acti
                     {service.requiresInspection && <p className="text-sm font-medium">Inspection required for this package.</p>}
                     {service.summary && service.summary !== service.description && <p className="text-sm font-medium">{service.summary}</p>}
                     {service.description && <p className="copy text-sm whitespace-pre-line">{service.description}</p>}
-                    {Array.isArray(service.includedItems) && service.includedItems.length > 0 && (
+                    {Array.isArray(displayItems) && displayItems.length > 0 && (
                         <div>
                             <h3 className="mb-2 font-semibold">Included Parts &amp; Services Breakdown</h3>
                             <ul className="divide-y divide-border rounded-lg border border-border text-sm">
-                                {service.includedItems.map((item, idx) => (
+                                {displayItems.map((item, idx) => (
                                     <li key={`${idx}-${item.name}`} className="flex items-center justify-between gap-2 px-3 py-2">
                                         <span>
                                             {item.name}
                                             <span className="ml-1.5 text-xs text-muted-foreground">({item.itemType === "part" ? "Part" : "Service"} &times; {item.quantity})</span>
                                         </span>
-                                        <span className="font-medium">{formatCurrency(item.unitPrice * item.quantity, service.currency)}</span>
+                                        {!hidePrices && (
+                                            <span className="font-medium">{formatCurrency((item.unitPrice ?? 0) * (item.quantity ?? 1), service.currency)}</span>
+                                        )}
                                     </li>
                                 ))}
+                                {!hidePrices && pricing && pricing.discountAmount > 0 && (
+                                    <li className="flex items-center justify-between gap-2 bg-[#eefaf2] px-3 py-2 text-xs font-semibold text-[#176439]">
+                                        <span>Package Discount (excludes extra inspector parts)</span>
+                                        <span>−{formatCurrency(pricing.discountAmount, service.currency)}</span>
+                                    </li>
+                                )}
+                                {!hidePrices && pricing && (
+                                    <li className="flex items-center justify-between gap-2 bg-muted/40 px-3 py-2 font-bold">
+                                        <span>{carLabel ? `Total for ${carLabel}` : "Package Total"}</span>
+                                        <span className="text-primary">{formatCurrency(pricing.finalPrice, service.currency)}</span>
+                                    </li>
+                                )}
                             </ul>
                         </div>
                     )}

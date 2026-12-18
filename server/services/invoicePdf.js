@@ -265,7 +265,11 @@ export const enrichInvoices = async (invoices) => {
     const list = invoices.filter(Boolean);
     if (!list.length) return [];
 
-    const staffIds = [...new Set(list.flatMap((inv) => [inv.inspectorId, inv.technicianId]).filter(Boolean).map(String))];
+    // Current invoices already store staff details. Only look up missing snapshots.
+    const staffIds = [...new Set(list.flatMap((inv) => [
+        !inv.inspectorSnapshot?.name && inv.inspectorId,
+        !inv.technicianSnapshot?.name && inv.technicianId
+    ]).filter(Boolean).map(String))];
     const missingVehicleSrIds = list
         .filter((inv) => !inv.vehicleSnapshot?.imageUrl)
         .map((inv) => inv.serviceRequestId)
@@ -279,7 +283,7 @@ export const enrichInvoices = async (invoices) => {
 
     const vehicleIds = [...new Set(requests.map((r) => r.vehicleId).filter(Boolean).map(String))];
     const custVehicles = vehicleIds.length
-        ? await CustomerVehicle.find({ _id: condition("$in", vehicleIds) }).lean()
+        ? await CustomerVehicle.find({ _id: condition("$in", vehicleIds) }).select("modelId makeId year color nickname ownershipType").lean()
         : [];
     const modelIds = [...new Set(custVehicles.map((v) => v.modelId).filter(Boolean).map(String))];
     const makeIds = [...new Set(custVehicles.map((v) => v.makeId).filter(Boolean).map(String))];
@@ -306,13 +310,19 @@ export const enrichInvoices = async (invoices) => {
     const fallbackModelByKey = new Map();
     const fallbackMakeByName = new Map();
     if (catalogNeed.length) {
-        const allMakes = await VehicleMake.find().select("name logoUrl").lean();
-        for (const mk of allMakes) fallbackMakeByName.set(mk.name.toLowerCase(), mk);
+        const makeNames = [...new Set(catalogNeed.map((inv) => inv.vehicleSnapshot?.makeName).filter(Boolean))];
+        const modelNames = [...new Set(catalogNeed.map((inv) => inv.vehicleSnapshot?.modelName).filter(Boolean))];
+        const collation = { locale: "en", strength: 2 };
+        const matchedMakes = await VehicleMake.find({ name: condition("$in", makeNames) })
+            .collation(collation).select("name logoUrl").lean();
+        for (const mk of matchedMakes) fallbackMakeByName.set(mk.name.toLowerCase(), mk);
         const matchedMakeIds = [...new Set(
             catalogNeed.map((inv) => fallbackMakeByName.get((inv.vehicleSnapshot?.makeName || "").toLowerCase())?._id).filter(Boolean)
         )];
         if (matchedMakeIds.length) {
-            const matchedModels = await VehicleModel.find({ makeId: condition("$in", matchedMakeIds) }).select("makeId name imageUrl").lean();
+            const matchedModels = await VehicleModel.find({
+                makeId: condition("$in", matchedMakeIds), name: condition("$in", modelNames)
+            }).collation(collation).select("makeId name imageUrl").lean();
             for (const md of matchedModels) {
                 fallbackModelByKey.set(`${String(md.makeId)}:${md.name.toLowerCase()}`, md);
             }

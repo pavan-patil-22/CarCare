@@ -8,7 +8,7 @@ export const authTestEnv = {
     NODE_ENV: "test",
     AUTH_SECRET: "ac".repeat(32),
     CLIENT_URL: "http://localhost:3000",
-    APP_NAME: "CarCare",
+    APP_NAME: "CarSarthi",
     APP_URL: "http://localhost:3000"
 };
 

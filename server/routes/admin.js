@@ -12,7 +12,8 @@ import { adminHistoryHandlers } from "../controllers/adminHistory.js";
 import { adminReportHandlers } from "../controllers/adminReports.js";
 import { enquiryHandlers } from "../controllers/enquiries.js";
 import { getServiceSettings, setServiceSettings } from "../controllers/adminServiceSettings.js";
-import { enquiryReplyInput, serviceRadiusInput } from "../validators/enquiries.js";
+import { enquiryReplyInput } from "../validators/enquiries.js";
+import { serviceRadiusInput } from "../validators/bookings.js";
 import { handleImageUpload, handleMultiImageUpload } from "../middleware/upload.js";
 import { validate } from "../validators/auth.js";
 import {
@@ -24,6 +25,7 @@ import {
     mfaConfirmPayload,
     packageStatusSchema,
     reauthPayload,
+    reassignTechnicianSchema,
     serviceCategorySchema,
     servicePackageSchema,
     staffInviteSchema,
@@ -61,11 +63,13 @@ export const createAdminRouter = (dependencies) => {
 
     // Dashboard overview
     router.get("/dashboard", dashboard.overview);
+    router.get("/dashboard/inspectors", dashboard.inspectors);
     router.get("/enquiries", enquiries.list);
     router.get("/settings/service", getServiceSettings);
 
     // Service requests history & invoices
     router.get("/service-requests", history.listServiceRequests);
+    router.get("/technicians/options", history.listTechnicianOptions);
     router.get("/invoices", history.listInvoices);
     router.get("/invoices/:id/pdf", history.downloadInvoicePdf);
     router.get("/reports", reports.getReport);
@@ -156,6 +160,7 @@ export const createAdminRouter = (dependencies) => {
     router.delete("/packages/:id", catalog.deletePackage);
 
     // Parts & services catalog mutations
+    router.post("/service-requests/:id/assign-technician", validate(reassignTechnicianSchema), history.assignTechnician);
     router.post("/parts", validate(catalogItemSchema), parts.createItem);
     router.put("/parts/:id", validate(catalogItemSchema), parts.updateItem);
     router.patch("/parts/:id/status", validate(catalogItemStatusSchema), parts.setItemStatus);

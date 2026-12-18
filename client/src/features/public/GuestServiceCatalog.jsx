@@ -5,6 +5,7 @@ import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading } from "@/
 import { formatCurrency } from "@/features/admin/constants";
 import { BookingPackageDetails } from "@/features/customer/BookingPackageDetails";
 import { api } from "@/lib/api";
+import { resolvePackagePricing } from "@/lib/pricing";
 import { PublicCarSelector } from "./PublicCarSelector";
 
 export function GuestServiceCatalog({ bookTo, bookLabel }) {
@@ -92,36 +93,64 @@ export function GuestServiceCatalog({ bookTo, bookLabel }) {
 
             {visible.length ? (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {visible.map((pkg) => (
-                        <Card key={pkg.id} className="guest-package-card flex min-w-0 flex-col gap-4">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-primary">{pkg.categoryName}</p>
-                                    <h3 className="mt-1 break-words text-lg font-bold leading-snug">{pkg.name}</h3>
+                    {visible.map((pkg) => {
+                        const pricing = selectedModel ? resolvePackagePricing(pkg, selectedModel) : null;
+                        const includedNames = (pkg.includedItems?.length ? pkg.includedItems.map((i) => i.name) : pkg.includedChecklist) || [];
+                        return (
+                            <Card key={pkg.id} className="guest-package-card flex min-w-0 flex-col gap-4">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="text-xs font-semibold text-primary">{pkg.categoryName}</p>
+                                        <h3 className="mt-1 break-words text-lg font-bold leading-snug">{pkg.name}</h3>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">
+                                        {pkg.isFeatured && <Badge variant="info">Featured</Badge>}
+                                        {pkg.discountValue > 0 && (
+                                            <Badge variant="success">
+                                                {pkg.discountType === "fixed"
+                                                    ? `${formatCurrency(pkg.discountValue, pkg.currency)} off`
+                                                    : `${pkg.discountValue}% off`}
+                                            </Badge>
+                                        )}
+                                    </div>
                                 </div>
-                                {pkg.isFeatured && <Badge variant="info">Featured</Badge>}
-                            </div>
-                            <p className="line-clamp-3 flex-1 text-sm leading-relaxed text-muted-foreground">{pkg.summary || pkg.description}</p>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-3">
-                                <span className="text-xl font-bold tracking-tight">{formatCurrency(pkg.basePrice, pkg.currency)}</span>
-                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                                    <Clock3 size={14} aria-hidden="true" /> {pkg.estimatedDurationMinutes} min
-                                </span>
-                            </div>
-                            <Button type="button" variant="outline" className="justify-between" onClick={(event) => {
-                                previewTrigger.current = event.currentTarget;
-                                setPreview(pkg);
-                            }}>
-                                View package <ArrowUpRight size={16} aria-hidden="true" />
-                            </Button>
-                        </Card>
-                    ))}
+                                <p className="line-clamp-3 flex-1 text-sm leading-relaxed text-muted-foreground">{pkg.summary || pkg.description}</p>
+                                {includedNames.length > 0 && (
+                                    <p className="text-xs text-muted-foreground">
+                                        Includes: {includedNames.slice(0, 3).join(", ")}
+                                        {includedNames.length > 3 ? ` +${includedNames.length - 3} more` : ""}
+                                    </p>
+                                )}
+                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border pt-3">
+                                    {pricing ? (
+                                        <div className="flex flex-wrap items-baseline gap-2">
+                                            <span className="text-xl font-bold tracking-tight">{formatCurrency(pricing.finalPrice, pkg.currency)}</span>
+                                            {pricing.discountAmount > 0 && (
+                                                <span className="text-xs line-through text-muted-foreground">{formatCurrency(pricing.subtotal, pkg.currency)}</span>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <span className="text-xs font-semibold text-primary">Select your car above to see price</span>
+                                    )}
+                                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                        <Clock3 size={14} aria-hidden="true" /> {pkg.estimatedDurationMinutes} min
+                                    </span>
+                                </div>
+                                <Button type="button" variant="outline" className="justify-between" onClick={(event) => {
+                                    previewTrigger.current = event.currentTarget;
+                                    setPreview(pkg);
+                                }}>
+                                    View package <ArrowUpRight size={16} aria-hidden="true" />
+                                </Button>
+                            </Card>
+                        );
+                    })}
                 </div>
             ) : (
                 <EmptyState icon={PackageSearch} title={filtered ? "No matching packages" : "No packages available"}
                     description={filtered ? "Try another search or clear your filters to see more services." : "Published service packages will appear here."} />
             )}
-            <BookingPackageDetails service={preview} onClose={() => setPreview(null)} onCloseAutoFocus={(event) => {
+            <BookingPackageDetails service={preview} vehicle={selectedModel} hidePrices={!selectedModel} onClose={() => setPreview(null)} onCloseAutoFocus={(event) => {
                 if (previewTrigger.current?.isConnected) {
                     event.preventDefault();
                     previewTrigger.current.focus();

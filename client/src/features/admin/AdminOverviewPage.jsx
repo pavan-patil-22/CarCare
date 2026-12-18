@@ -3,12 +3,14 @@ import { Link } from "react-router-dom";
 import {
     Activity, ArrowRight, ClipboardCheck, Clock, Lock, Package, ShieldAlert, UsersRound, Wrench
 } from "lucide-react";
+import { DashboardFilterBar } from "@/components/DashboardFilterBar";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Loading } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { DashboardShortcut } from "@/features/dashboard/DashboardShortcut";
 import { useDashboardCountRefresh } from "@/features/dashboard/useDashboardAlerts";
 import { api } from "@/lib/api";
-import { formatDate } from "./constants";
+import { getIndiaTodayIso, getPeriodDateBounds } from "@/lib/dashboardFilter";
+import { AVAILABILITY_BADGE, formatCurrency, formatDate } from "./constants";
 
 function MetricCard({ title, value, subtitle, icon: Icon, to }) {
     return (
@@ -35,6 +37,14 @@ export function AdminOverviewPage() {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const todayIso = getIndiaTodayIso();
+    const [filters, setFilters] = useState({
+        period: "all",
+        date: todayIso,
+        month: todayIso.slice(0, 7),
+        q: "",
+        availability: ""
+    });
 
     const load = useCallback(async (silent = false, signal) => {
         if (!silent) {
@@ -42,14 +52,19 @@ export function AdminOverviewPage() {
             setError("");
         }
         try {
-            const response = await api.get("/admin/dashboard", { signal });
+            const params = {
+                period: filters.period,
+                ...(filters.period === "date" || filters.period === "week" ? { date: filters.date } : {}),
+                ...(filters.period === "month" ? { month: filters.month } : {})
+            };
+            const response = await api.get("/admin/dashboard", { params, signal });
             if (!signal?.aborted) setData(response);
         } catch (err) {
             if (!silent && !signal?.aborted) setError(err.message);
         } finally {
             if (!silent && !signal?.aborted) setLoading(false);
         }
-    }, []);
+    }, [filters.date, filters.month, filters.period]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -60,6 +75,23 @@ export function AdminOverviewPage() {
 
     const metrics = data?.metrics;
     const packages = metrics?.catalog;
+    const bounds = getPeriodDateBounds(filters);
+    const periodLabel = data?.filter?.label || bounds.label;
+    const q = filters.q.trim().toLowerCase();
+    const hasActiveFilters = Boolean(filters.period !== "all" || filters.q || filters.availability);
+
+    const filteredInspectors = (data?.inspectorPerformance || []).filter((insp) => {
+        if (filters.availability && insp.availabilityStatus !== filters.availability) return false;
+        if (q && ![insp.name, insp.employeeId, insp.email].some((v) => String(v || "").toLowerCase().includes(q))) {
+            return false;
+        }
+        return true;
+    });
+
+    const filteredActivity = (data?.recentActivity || []).filter((item) => {
+        if (!q) return true;
+        return [item.summary, item.actorName, item.event].some((v) => String(v || "").toLowerCase().includes(q));
+    });
 
     return (
         <div className="grid gap-6">
@@ -87,6 +119,37 @@ export function AdminOverviewPage() {
             </Card>
 
             <ErrorBanner message={error} onRetry={() => void load()} />
+
+            <DashboardFilterBar
+                period={filters.period}
+                date={filters.date}
+                month={filters.month}
+                q={filters.q}
+                periodLabel={periodLabel}
+                hasActiveFilters={hasActiveFilters}
+                searchPlaceholder="Search inspector name, ID, email, or activity…"
+                searchAriaLabel="Search admin dashboard"
+                onPeriodChange={(period) => setFilters((p) => ({ ...p, period }))}
+                onDateChange={(date) => setFilters((p) => ({ ...p, date }))}
+                onMonthChange={(month) => setFilters((p) => ({ ...p, month }))}
+                onQueryChange={(qVal) => setFilters((p) => ({ ...p, q: qVal }))}
+                onReset={() => setFilters({ period: "all", date: todayIso, month: todayIso.slice(0, 7), q: "", availability: "" })}
+                selects={[
+                    {
+                        id: "admin-dash-avail",
+                        ariaLabel: "Filter inspectors by availability",
+                        value: filters.availability,
+                        onChange: (availability) => setFilters((p) => ({ ...p, availability })),
+                        options: [
+                            ["", "All inspector availability"],
+                            ["available", "Available"],
+                            ["busy", "Busy"],
+                            ["offline", "Offline"],
+                            ["on_leave", "On leave"]
+                        ]
+                    }
+                ]}
+            />
 
             {loading ? <Loading label="Loading administrative metrics…" /> : data && (
                 <>
@@ -127,7 +190,11 @@ export function AdminOverviewPage() {
                                 <h3 className="text-base font-semibold">Service Bookings &amp; Billing History</h3>
                                 <p className="text-sm text-muted-foreground">
                                     <strong>{data.metrics.bookings.total}</strong> total service request(s) ·{" "}
+                                    <strong>{data.metrics.bookings.completed ?? 0}</strong> completed ·{" "}
                                     <strong>{data.metrics.invoices?.total ?? 0}</strong> generated PDF invoice(s)
+                                    {data.metrics.invoices?.totalRevenue !== undefined && (
+                                        <> · Revenue: <strong>{formatCurrency(data.metrics.invoices.totalRevenue, "INR")}</strong></>
+                                    )}
                                 </p>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -167,6 +234,97 @@ export function AdminOverviewPage() {
                             </Button>
                         </Card>
                     )}
+
+                    <Card className="grid gap-4" aria-labelledby="inspector-perf-heading">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <ClipboardCheck size={18} className="text-primary" aria-hidden="true" />
+                                    <h3 id="inspector-perf-heading" className="text-base font-semibold">Inspector Performance</h3>
+                                </div>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                    Number of inspection bookings accepted and rejected by each inspector.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {filteredInspectors.length > 0 && (
+                                    <>
+                                        <Badge variant="success">
+                                            Total Accepted: {filteredInspectors.reduce((sum, item) => sum + item.acceptedCount, 0)}
+                                        </Badge>
+                                        <Badge variant="danger">
+                                            Total Rejected: {filteredInspectors.reduce((sum, item) => sum + item.rejectedCount, 0)}
+                                        </Badge>
+                                    </>
+                                )}
+                                <Button asChild variant="outline" className="min-h-9 px-3 text-xs">
+                                    <Link to="/admin/inspectors">Manage Inspectors</Link>
+                                </Button>
+                            </div>
+                        </div>
+
+                        {filteredInspectors.length === 0 ? (
+                            <EmptyState
+                                title={(data.inspectorPerformance || []).length === 0 ? "No inspectors registered yet" : "No inspectors match these filters"}
+                                description={(data.inspectorPerformance || []).length === 0
+                                    ? "Invite inspectors to track their accepted and rejected booking counts."
+                                    : "Try adjusting your search or availability filter."}
+                            />
+                        ) : (
+                            <div className="overflow-x-auto rounded-lg border border-border">
+                                <table className="w-full text-left text-sm">
+                                    <thead className="border-b border-border bg-muted/60 text-xs uppercase text-muted-foreground">
+                                        <tr>
+                                            <th className="px-4 py-2.5">Inspector</th>
+                                            <th className="px-4 py-2.5 text-center">Accepted Bookings</th>
+                                            <th className="px-4 py-2.5 text-center">Rejected Bookings</th>
+                                            <th className="px-4 py-2.5 text-center">Completed Reports</th>
+                                            <th className="px-4 py-2.5 text-right">Availability</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-border">
+                                        {filteredInspectors.map((insp) => {
+                                            const [availVar, availLabel] = AVAILABILITY_BADGE[insp.availabilityStatus] || ["neutral", insp.availabilityStatus];
+                                            const decided = insp.acceptedCount + insp.rejectedCount;
+                                            const acceptRate = decided > 0 ? Math.round((insp.acceptedCount / decided) * 100) : null;
+                                            return (
+                                                <tr key={insp.id} data-inspector-id={insp.employeeId || insp.id} className="hover:bg-muted/30">
+                                                    <td className="px-4 py-3">
+                                                        <div className="flex flex-wrap items-center gap-2 font-semibold">
+                                                            <span>{insp.name}</span>
+                                                            {insp.employeeId && <Badge variant="info">{insp.employeeId}</Badge>}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground">{insp.email}</div>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <div className="inline-flex flex-col items-center gap-0.5">
+                                                            <Badge variant="success" className="tabular-nums text-xs">
+                                                                {insp.acceptedCount} accepted
+                                                            </Badge>
+                                                            {acceptRate !== null && (
+                                                                <span className="text-[11px] text-muted-foreground tabular-nums">{acceptRate}% acceptance</span>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <Badge variant={insp.rejectedCount > 0 ? "danger" : "neutral"} className="tabular-nums text-xs">
+                                                            {insp.rejectedCount} rejected
+                                                        </Badge>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center font-semibold tabular-nums">
+                                                        {insp.completedCount}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right">
+                                                        <Badge variant={availVar}>{availLabel}</Badge>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </Card>
 
                     <div className="grid gap-6 lg:grid-cols-2">
                         <Card className="grid content-start gap-4">
@@ -208,11 +366,16 @@ export function AdminOverviewPage() {
                                 <Activity size={18} className="text-primary" aria-hidden="true" />
                                 <h3 className="text-base font-semibold">Recent Administrative Activity</h3>
                             </div>
-                            {data.recentActivity.length === 0 ? (
-                                <EmptyState title="No recent activity" description="Administrative actions such as staff invitations, package updates, and security changes appear here." />
+                            {filteredActivity.length === 0 ? (
+                                <EmptyState
+                                    title={data.recentActivity.length === 0 ? "No recent activity" : "No matching activity"}
+                                    description={data.recentActivity.length === 0
+                                        ? "Administrative actions such as staff invitations, package updates, and security changes appear here."
+                                        : "Try expanding your date range or clearing your search query."}
+                                />
                             ) : (
                                 <ul className="divide-y divide-border">
-                                    {data.recentActivity.map((item) => (
+                                    {filteredActivity.map((item) => (
                                         <li key={item.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                                             <div className="min-w-0">
                                                 <p className="text-sm font-medium">{item.summary}</p>

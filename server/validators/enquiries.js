@@ -16,4 +16,3 @@ export const enquiryInput = z.strictObject({
 });
 
 export const enquiryReplyInput = z.strictObject({ message });
-export const serviceRadiusInput = z.strictObject({ maxServiceRadiusKm: z.number().positive().nullable() });

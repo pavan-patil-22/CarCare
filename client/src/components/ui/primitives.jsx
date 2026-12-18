@@ -10,6 +10,10 @@ export function Button({ asChild = false, variant = "primary", className, ...pro
     return <Component className={cn("button", `button-${variant}`, className)} {...props} />;
 }
 
+export function RequiredMark() {
+    return <span aria-hidden="true" data-required-mark="true" className="required-mark" />;
+}
+
 export function Input({ className, ...props }) {
     return <input className={cn("input", className)} {...props} />;
 }
@@ -56,8 +60,8 @@ export function Badge({ variant = "neutral", className, children }) {
     );
 }
 
-export function Card({ className, children }) {
-    return <section className={cn("rounded-xl border border-border bg-card p-5 sm:p-6", className)}>{children}</section>;
+export function Card({ className, children, ...props }) {
+    return <section className={cn("rounded-xl border border-border bg-card p-5 sm:p-6", className)} {...props}>{children}</section>;
 }
 
 export function ErrorBanner({ message, onRetry }) {

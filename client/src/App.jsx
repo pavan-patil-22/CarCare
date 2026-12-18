@@ -25,7 +25,7 @@ const DashboardLayout = page(dashboardPages, "DashboardLayout");
 const DashboardPage = page(dashboardPages, "DashboardPage");
 
 const policies = [
-    ["privacy", "Privacy Policy", "The approved policy will explain what personal data Car Sarthi India collects, how it is used, and how customers can exercise their privacy rights."],
+    ["privacy", "Privacy Policy", "The approved policy will explain what personal data CarSarthi India collects, how it is used, and how customers can exercise their privacy rights."],
     ["terms", "Terms and Conditions", "The approved terms will explain account responsibilities and the terms for requesting a service."],
     ["cancellation-refunds", "Cancellation and Refund Policy", "The approved policy will explain when a service can be cancelled and when refunds are available."],
     ["service-warranty", "Service and Warranty Policy", "The approved policy will describe the scope of service and any warranty terms."]

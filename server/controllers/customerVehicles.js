@@ -36,8 +36,8 @@ const hydrateVehicles = async (vehicles) => {
     const makeIds = [...new Set(vehicles.map((v) => v.makeId).filter(Boolean).map(String))];
     const modelIds = [...new Set(vehicles.map((v) => v.modelId).filter(Boolean).map(String))];
     const [makes, models] = await Promise.all([
-        makeIds.length ? VehicleMake.find({ _id: condition("$in", makeIds) }).lean() : [],
-        modelIds.length ? VehicleModel.find({ _id: condition("$in", modelIds) }).lean() : []
+        makeIds.length ? VehicleMake.find({ _id: condition("$in", makeIds) }).select("name logoUrl").lean() : [],
+        modelIds.length ? VehicleModel.find({ _id: condition("$in", modelIds) }).select("name imageUrl").lean() : []
     ]);
     return {
         makeMap: new Map(makes.map((m) => [String(m._id), m])),
@@ -45,15 +45,15 @@ const hydrateVehicles = async (vehicles) => {
     };
 };
 
+export const listCustomerVehicles = async (userId) => {
+    const vehicles = await CustomerVehicle.find({ userId }).sort({ isPrimary: -1, createdAt: -1 }).lean();
+    const { makeMap, modelMap } = await hydrateVehicles(vehicles);
+    return vehicles.map((v) => serializeVehicle(v, makeMap, modelMap));
+};
+
 export const customerVehicleHandlers = () => ({
     list: async (req, res) => {
-        const vehicles = await CustomerVehicle.find({ userId: req.user._id })
-            .sort({ isPrimary: -1, createdAt: -1 })
-            .lean();
-        const { makeMap, modelMap } = await hydrateVehicles(vehicles);
-        return res.json({
-            items: vehicles.map((v) => serializeVehicle(v, makeMap, modelMap))
-        });
+        return res.json({ items: await listCustomerVehicles(req.user._id) });
     },
 
     create: async (req, res) => {

@@ -1,9 +1,9 @@
 import { expect } from "@playwright/test";
 import { browserEmail, password, test } from "./fixtures.js";
 
-test("guest can send an enquiry and admin can reply and update service coverage", async ({ page, carcare }) => {
+test("guest can send an enquiry and admin can reply", async ({ page, carSarthi }) => {
     test.setTimeout(90_000);
-    await page.goto(carcare.origin + "/contact");
+    await page.goto(carSarthi.origin + "/contact");
     const contactMap = page.getByTitle(/CarSarthi location map/i);
     await expect(contactMap).toBeVisible();
     await expect(contactMap).toHaveAttribute("src", /Military%20Rd/);
@@ -15,7 +15,7 @@ test("guest can send an enquiry and admin can reply and update service coverage"
     await page.getByRole("button", { name: "Send enquiry" }).click();
     await expect(page.getByRole("status")).toHaveText("Your enquiry has been sent to CarSarthi.");
 
-    await page.goto(carcare.origin + "/login");
+    await page.goto(carSarthi.origin + "/login");
     await page.getByLabel("Email address").fill(browserEmail("admin"));
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -32,14 +32,62 @@ test("guest can send an enquiry and admin can reply and update service coverage"
     await page.getByLabel("Search enquiries").fill("Sunday");
     await page.getByRole("button", { name: "Search" }).click();
     await expect(page.getByText("Can you inspect my car on Sunday?")).toBeVisible();
-    expect(carcare.messages.some((message) => message.recipient === "contact-guest@example.test" && message.subject === "Re: Sunday inspection")).toBe(true);
+    expect(carSarthi.messages.some((message) => message.recipient === "contact-guest@example.test" && message.subject === "Re: Sunday inspection")).toBe(true);
+});
 
+test("admin can set, move, save and clear a service area", async ({ page, context, carSarthi }) => {
+    await context.grantPermissions(["geolocation"], { origin: carSarthi.origin });
+    await context.setGeolocation({ latitude: 19.076, longitude: 72.8777 });
+    await page.goto(carSarthi.origin + "/login");
+    await page.getByLabel("Email address").fill(browserEmail("admin"));
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Service Coverage", exact: true }).click();
-    await page.getByLabel("Maximum service distance (km)").fill("15");
-    await page.getByRole("button", { name: "Save service coverage" }).click();
+    const radius = page.getByLabel("Service radius (km)");
+    const map = page.getByLabel("OpenStreetMap location selector");
+    const save = page.getByRole("button", { name: "Save service coverage" });
+    const area = map.locator(".coverage-area");
+    const lat = page.getByLabel("Latitude");
+    const lng = page.getByLabel("Longitude");
+    await radius.fill("15");
+    await expect(map.locator(".carsarthi-map-pin")).toHaveCount(0);
+    await save.click();
+    await expect(page.getByRole("alert")).toContainText("Choose a coverage centre");
+
+    await page.getByRole("button", { name: "Use my location" }).click();
+    await expect(lat).toHaveValue("19.076");
+    await expect(lng).toHaveValue("72.8777");
+    await expect(area).toBeVisible();
+    await expect(map.locator(".coverage-outside")).toBeVisible();
+    await radius.fill("7.5");
+    await expect(page.getByText("Within 7.5 km")).toBeVisible();
+    await map.click({ position: { x: 120, y: 125 } });
+    await expect(lat).not.toHaveValue("19.076");
+    const latitude = await lat.inputValue();
+    const longitude = await lng.inputValue();
+    await save.click();
     await expect(page.getByRole("status")).toHaveText("Service coverage updated.");
     await page.reload();
     await page.getByRole("button", { name: "Service Coverage", exact: true }).click();
-    await expect(page.getByLabel("Maximum service distance (km)")).toHaveValue("15");
+    await expect(radius).toHaveValue("7.5");
+    await expect(lat).toHaveValue(latitude);
+    await expect(lng).toHaveValue(longitude);
+    await expect(area).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 780 });
+    await context.setGeolocation(null);
+    await page.getByRole("button", { name: "Use my location" }).click();
+    await expect(page.getByRole("alert")).toContainText("tap the map");
+    await expect(lat).toHaveValue(latitude);
+    await map.scrollIntoViewIfNeeded();
+    await map.locator(".carsarthi-map-pin span").first().dragTo(map, { targetPosition: { x: 100, y: 100 } });
+    await expect(lat).not.toHaveValue(latitude);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await radius.clear();
+    await expect(area).toHaveCount(0);
+    await expect(map.locator(".coverage-outside")).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear pin" }).click();
+    await save.click();
+    await expect(page.getByRole("status")).toHaveText("Service coverage updated.");
 });

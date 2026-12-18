@@ -12,7 +12,7 @@ import {
 
 test("Password hashing works", async () => {
 
-    const password = "CarCare@Example2026";
+    const password = "CarSarthi@Example2026";
 
     const hash = await hashPassword(password);
 
@@ -28,7 +28,7 @@ test("Password hashing works", async () => {
 test("Incorrect password is rejected", async () => {
 
     const hash = await hashPassword(
-        "CarCare@Example2026"
+        "CarSarthi@Example2026"
     );
 
     assert.equal(
@@ -41,11 +41,11 @@ test("Incorrect password is rejected", async () => {
 test("Same passwords produce different hashes", async () => {
 
     const first = await hashPassword(
-        "CarCare@Example2026"
+        "CarSarthi@Example2026"
     );
 
     const second = await hashPassword(
-        "CarCare@Example2026"
+        "CarSarthi@Example2026"
     );
 
     assert.notEqual(first, second);
@@ -63,7 +63,7 @@ test("User model hides password hash", async () => {
         role: ROLES.CUSTOMER,
 
         passwordHash: await hashPassword(
-            "CarCare@Example2026"
+            "CarSarthi@Example2026"
         )
 
     });
@@ -88,7 +88,7 @@ test("Invalid user role is rejected", async () => {
         role: "unknown_role",
 
         passwordHash: await hashPassword(
-            "CarCare@Example2026"
+            "CarSarthi@Example2026"
         )
 
     });

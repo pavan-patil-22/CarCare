@@ -7,39 +7,286 @@ import { VehicleMake } from "../models/VehicleMake.js";
 import { VehicleModel } from "../models/VehicleModel.js";
 import { CatalogItem } from "../models/CatalogItem.js";
 import { CatalogItemRequest } from "../models/CatalogItemRequest.js";
+import { ServicePackage } from "../models/ServicePackage.js";
 import { nextSequenceCode } from "../models/Counter.js";
 import { Invoice } from "../models/Invoice.js";
 import { ASSIGNMENT_STATUS, AssignmentRequest } from "../models/AssignmentRequest.js";
 import { BOOKING_STATUS, ServiceRequest } from "../models/ServiceRequest.js";
 import { ROLES, STAFF_ROLES } from "../middleware/role.js";
-import { advanceExpiredOffers, offerToNextStaff } from "../services/assignmentEngine.js";
+import {
+    advanceExpiredOffers,
+    listTechnicianDirectory,
+    offerToNextStaff
+} from "../services/assignmentEngine.js";
+import { ACCOUNT_STATUS } from "../accountStatus.js";
+import { EMPLOYMENT_STATUS } from "../models/constants.js";
 import { buildInvoicePdfBuffer, enrichInvoices, sendInvoicePdfResponse, serializeInvoiceSummary } from "../services/invoicePdf.js";
 import { audit, condition, equal, fail, sign } from "../utills/auth.js";
 import { encryptSecret } from "../utills/mfa.js";
+import { resolveCatalogItemPrice, resolvePackagePricing } from "../utills/packagePricing.js";
+
+const pricingItems = async (lines) => {
+    const ids = [...new Set(lines.map((line) => line.catalogItemId).filter(Boolean).map(String))];
+    if (!ids.length) return [];
+    return CatalogItem.find({ _id: condition("$in", ids) }).select("name itemType unitPrice vehiclePrices isActive").lean();
+};
+
+const resolveAndBuildReportPayload = async ({ booking, input, actorUser, now }) => {
+    const [livePkg, linkedVehicle] = await Promise.all([
+        booking.packageId ? ServicePackage.findById(booking.packageId).lean() : null,
+        !booking.vehicleSnapshot?.modelId && booking.vehicleId
+            ? CustomerVehicle.findById(booking.vehicleId).select("makeId modelId").lean()
+            : null
+    ]);
+    if (linkedVehicle) {
+        booking.vehicleSnapshot.makeId = linkedVehicle.makeId ?? null;
+        booking.vehicleSnapshot.modelId = linkedVehicle.modelId ?? null;
+    }
+    const pricingSource = livePkg?.includedItems?.length
+        ? livePkg
+        : (booking.packageSnapshot?.includedItems?.length ? booking.packageSnapshot : null);
+    const rawParts = input.requiresParts ? (input.requiredParts || []) : [];
+    const planModified = Boolean(input.planModified);
+    const rawCustomServices = planModified ? (input.addedCustomServices || []) : [];
+    const pricedItems = await pricingItems([...(pricingSource?.includedItems || []), ...rawParts, ...rawCustomServices]);
+    if (pricingSource) {
+        const allCatalogMap = new Map(pricedItems.map((c) => [String(c._id), c]));
+        const resolvedPkg = resolvePackagePricing(pricingSource, allCatalogMap, booking.vehicleSnapshot);
+        booking.packageSnapshot.basePrice = resolvedPkg.finalPrice;
+        booking.packageSnapshot.originalItemsSubtotal = resolvedPkg.subtotal;
+        booking.packageSnapshot.discountType = resolvedPkg.discountType;
+        booking.packageSnapshot.discountValue = resolvedPkg.discountValue;
+        booking.packageSnapshot.discountAmount = resolvedPkg.discountAmount;
+        booking.packageSnapshot.includedItems = resolvedPkg.items.map(({ catalogItemId, name, itemType, unitPrice, quantity }) => ({
+            catalogItemId,
+            name,
+            itemType,
+            unitPrice,
+            quantity
+        }));
+        if (livePkg?.includedChecklist?.length) {
+            booking.packageSnapshot.includedChecklist = livePkg.includedChecklist;
+        }
+        booking.packageSnapshot.calculatedItemsTotal = resolvedPkg.subtotal;
+    }
+
+    const catalogMap = new Map(pricedItems.filter((c) => c.isActive).map((c) => [String(c._id), c]));
+
+    const parts = rawParts.map((p) => {
+        const catalog = p.catalogItemId ? catalogMap.get(String(p.catalogItemId)) : null;
+        if (catalog) {
+            const resolved = resolveCatalogItemPrice(catalog, booking.vehicleSnapshot);
+            return {
+                catalogItemId: catalog._id,
+                name: catalog.name,
+                quantity: p.quantity,
+                estimatedUnitCost: resolved.unitPrice,
+                isManualNewItem: false,
+                notes: p.notes || ""
+            };
+        }
+        return {
+            catalogItemId: null,
+            name: p.name,
+            quantity: p.quantity,
+            estimatedUnitCost: Number(p.estimatedUnitCost ?? 0),
+            isManualNewItem: true,
+            notes: p.notes || ""
+        };
+    });
+
+    const customServices = rawCustomServices.map((s) => {
+        const catalog = s.catalogItemId ? catalogMap.get(String(s.catalogItemId)) : null;
+        if (catalog) {
+            const resolved = resolveCatalogItemPrice(catalog, booking.vehicleSnapshot);
+            return {
+                catalogItemId: catalog._id,
+                name: catalog.name,
+                estimatedCost: resolved.unitPrice,
+                isManualNewItem: false,
+                notes: s.notes || ""
+            };
+        }
+        return {
+            catalogItemId: null,
+            name: s.name,
+            estimatedCost: Number(s.estimatedCost ?? 0),
+            isManualNewItem: true,
+            notes: s.notes || ""
+        };
+    });
+
+    const partsTotal = parts.reduce((sum, p) => sum + (p.quantity * p.estimatedUnitCost), 0);
+    const customServicesTotal = customServices.reduce((sum, s) => sum + Number(s.estimatedCost || 0), 0);
+    const originalPackagePrice = Number(booking.packageSnapshot.basePrice || 0);
+    const modifiedPackagePrice = planModified
+        ? (input.modifiedPackagePrice !== null && input.modifiedPackagePrice !== undefined
+            ? Number(input.modifiedPackagePrice)
+            : originalPackagePrice)
+        : null;
+    const originalChecklist = booking.packageSnapshot.includedChecklist || [];
+    const retainedChecklistItems = planModified
+        ? (input.retainedChecklistItems || [])
+        : originalChecklist;
+    const removedChecklistItems = planModified
+        ? (input.removedChecklistItems?.length
+            ? input.removedChecklistItems
+            : originalChecklist.filter((item) => !retainedChecklistItems.includes(item)))
+        : [];
+    const estimatedLaborCost = Number(input.estimatedLaborCost ?? 0);
+    const estimatedTotalCost = Number((estimatedLaborCost + partsTotal + customServicesTotal).toFixed(2));
+
+    const prev = booking.inspectionReport || {};
+    booking.inspectionReport = {
+        findings: input.findings || prev.findings || "On-site vehicle service and parts update.",
+        recommendedServices: input.recommendedServices ?? prev.recommendedServices ?? [],
+        planModified,
+        modifiedPackagePrice,
+        retainedChecklistItems,
+        removedChecklistItems,
+        addedCustomServices: customServices,
+        requiresParts: Boolean(input.requiresParts && parts.length > 0),
+        requiredParts: parts,
+        estimatedLaborCost,
+        estimatedTotalCost,
+        submittedBy: prev.submittedBy || actorUser._id,
+        submittedAt: prev.submittedAt || now
+    };
+
+    return { parts, customServices };
+};
+
+const queueManualCatalogRequests = async ({ booking, parts, customServices, actorUser }) => {
+    const manualItemCandidates = [
+        ...parts.filter((p) => p.isManualNewItem).map((p) => ({
+            name: p.name,
+            itemType: "part",
+            suggestedPrice: Number(p.estimatedUnitCost ?? 0),
+            notes: p.notes || ""
+        })),
+        ...customServices.filter((s) => s.isManualNewItem).map((s) => ({
+            name: s.name,
+            itemType: "service",
+            suggestedPrice: Number(s.estimatedCost ?? 0),
+            notes: s.notes || ""
+        }))
+    ];
+    for (const candidate of manualItemCandidates) {
+        const nameRegex = new RegExp(`^${candidate.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+        const [existsInCatalog, existsInPending] = await Promise.all([
+            CatalogItem.exists({ itemType: candidate.itemType, name: nameRegex }),
+            CatalogItemRequest.exists({ bookingId: booking._id, itemType: candidate.itemType, name: nameRegex })
+        ]);
+        if (!existsInCatalog && !existsInPending && candidate.name.length >= 2) {
+            await CatalogItemRequest.create({
+                name: candidate.name,
+                itemType: candidate.itemType,
+                suggestedPrice: candidate.suggestedPrice,
+                currency: booking.packageSnapshot?.currency || "INR",
+                unit: candidate.itemType === "part" ? "unit" : "service",
+                notes: candidate.notes,
+                bookingId: booking._id,
+                bookingReference: booking.bookingReference,
+                vehicleModelId: booking.vehicleSnapshot?.modelId || null,
+                vehicleMakeName: booking.vehicleSnapshot?.makeName || "",
+                vehicleModelName: booking.vehicleSnapshot?.modelName || "",
+                requestedByUserId: actorUser._id,
+                requestedByName: actorUser.name
+            });
+        }
+    }
+};
 
 const generateOtp = () => String(randomInt(1_000_000)).padStart(6, "0");
 
 const hydrateOffers = async (offers) => {
+    if (!offers.length) return [];
     const bookingIds = offers.map((o) => o.serviceRequestId);
+    const invoiceBookingIds = offers
+        .filter((o) => [ASSIGNMENT_STATUS.ACCEPTED, ASSIGNMENT_STATUS.COMPLETED].includes(o.status))
+        .map((o) => o.serviceRequestId);
     const [bookings, rawInvoices] = await Promise.all([
-        bookingIds.length ? ServiceRequest.find({ _id: condition("$in", bookingIds) }).lean() : [],
-        bookingIds.length ? Invoice.find({ serviceRequestId: condition("$in", bookingIds) }).lean() : []
+        ServiceRequest.find({ _id: condition("$in", bookingIds) }).lean(),
+        invoiceBookingIds.length ? Invoice.find({ serviceRequestId: condition("$in", invoiceBookingIds) }).lean() : []
     ]);
-    const invoices = await enrichInvoices(rawInvoices);
     const bookingMap = new Map(bookings.map((b) => [String(b._id), b]));
-    const invoiceMap = new Map(invoices.map((inv) => [String(inv.serviceRequestId), inv]));
 
+    const pendingInspectionBookings = bookings.filter((b) =>
+        [BOOKING_STATUS.INSPECTOR_OFFERED, BOOKING_STATUS.INSPECTOR_ASSIGNED, BOOKING_STATUS.TECHNICIAN_OFFERED, BOOKING_STATUS.TECHNICIAN_ASSIGNED].includes(b.status)
+    );
+    const packageIds = [...new Set(pendingInspectionBookings.map((b) => b.packageId).filter(Boolean).map(String))];
+    const missingModelVehicleIds = [...new Set(
+        pendingInspectionBookings.filter((b) => !b.vehicleSnapshot?.modelId && b.vehicleId).map((b) => String(b.vehicleId))
+    )];
     const customerIds = [...new Set(bookings.map((b) => String(b.customerId)))];
-    const customers = customerIds.length
-        ? await User.find({ _id: condition("$in", customerIds) }).select("name phone").lean()
-        : [];
+
+    const [customers, livePackages, custVehicles, invoices] = await Promise.all([
+        customerIds.length ? User.find({ _id: condition("$in", customerIds) }).select("name phone").lean() : [],
+        packageIds.length ? ServicePackage.find({ _id: condition("$in", packageIds) })
+            .select("includedItems includedChecklist discountType discountValue").lean() : [],
+        missingModelVehicleIds.length ? CustomerVehicle.find({ _id: condition("$in", missingModelVehicleIds) })
+            .select("makeId modelId makeName modelName").lean() : [],
+        enrichInvoices(rawInvoices)
+    ]);
+    const invoiceMap = new Map(invoices.map((inv) => [String(inv.serviceRequestId), inv]));
     const customerMap = new Map(customers.map((c) => [String(c._id), c]));
+    const packageMap = new Map(livePackages.map((p) => [String(p._id), p]));
+    const vehicleMap = new Map(custVehicles.map((v) => [String(v._id), v]));
+    const catalogItems = await pricingItems(pendingInspectionBookings.flatMap((b) => {
+        const liveItems = packageMap.get(String(b.packageId))?.includedItems;
+        return liveItems?.length ? liveItems : b.packageSnapshot?.includedItems ?? [];
+    }));
+    const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
 
     return offers.map((o) => {
         const b = bookingMap.get(String(o.serviceRequestId));
         const c = b ? customerMap.get(String(b.customerId)) : null;
         const inv = b ? invoiceMap.get(String(b._id)) : null;
         const unlocked = [ASSIGNMENT_STATUS.ACCEPTED, ASSIGNMENT_STATUS.COMPLETED].includes(o.status);
+
+        let hydratedVehicleSnapshot = b?.vehicleSnapshot;
+        let hydratedPackageSnapshot = b?.packageSnapshot;
+        if (b && [BOOKING_STATUS.INSPECTOR_OFFERED, BOOKING_STATUS.INSPECTOR_ASSIGNED, BOOKING_STATUS.TECHNICIAN_OFFERED, BOOKING_STATUS.TECHNICIAN_ASSIGNED].includes(b.status)) {
+            const cv = b.vehicleId ? vehicleMap.get(String(b.vehicleId)) : null;
+            const vehicleRef = {
+                makeId: b.vehicleSnapshot?.makeId || cv?.makeId || null,
+                modelId: b.vehicleSnapshot?.modelId || cv?.modelId || null,
+                makeName: b.vehicleSnapshot?.makeName || cv?.makeName || "",
+                modelName: b.vehicleSnapshot?.modelName || cv?.modelName || ""
+            };
+            hydratedVehicleSnapshot = {
+                ...b.vehicleSnapshot,
+                makeId: vehicleRef.makeId,
+                modelId: vehicleRef.modelId
+            };
+            const livePkg = b.packageId ? packageMap.get(String(b.packageId)) : null;
+            const pricingSource = livePkg?.includedItems?.length
+                ? livePkg
+                : (b.packageSnapshot?.includedItems?.length ? b.packageSnapshot : null);
+            if (pricingSource) {
+                const resolved = resolvePackagePricing(pricingSource, catalogMap, vehicleRef);
+                hydratedPackageSnapshot = {
+                    ...b.packageSnapshot,
+                    basePrice: resolved.finalPrice,
+                    originalItemsSubtotal: resolved.subtotal,
+                    discountType: resolved.discountType,
+                    discountValue: resolved.discountValue,
+                    discountAmount: resolved.discountAmount,
+                    includedItems: resolved.items.map(({ catalogItemId, name, itemType, unitPrice, quantity }) => ({
+                        catalogItemId: catalogItemId ? String(catalogItemId) : null,
+                        name,
+                        itemType,
+                        unitPrice,
+                        quantity
+                    })),
+                    includedChecklist: livePkg?.includedChecklist?.length
+                        ? livePkg.includedChecklist
+                        : (b.packageSnapshot?.includedChecklist || []),
+                    calculatedItemsTotal: resolved.subtotal
+                };
+            }
+        }
+
         return {
             id: String(o._id),
             role: o.role || ROLES.INSPECTOR,
@@ -52,8 +299,8 @@ const hydrateOffers = async (offers) => {
                 id: String(b._id),
                 bookingReference: b.bookingReference,
                 status: b.status,
-                vehicleSnapshot: b.vehicleSnapshot,
-                packageSnapshot: b.packageSnapshot,
+                vehicleSnapshot: hydratedVehicleSnapshot,
+                packageSnapshot: hydratedPackageSnapshot,
                 location: b.location,
                 scheduledDate: b.scheduledDate,
                 timeSlot: b.timeSlot,
@@ -127,7 +374,6 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
         },
 
         listCatalogItems: async (req, res) => {
-            if (!isInspector) return fail(res, 403, "FORBIDDEN", "Only inspectors can access the catalog item list.");
             const items = await CatalogItem.find({ isActive: true }).sort({ itemType: 1, name: 1 }).lean();
             return res.json({
                 items: items.map((item) => ({
@@ -135,11 +381,24 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                     name: item.name,
                     itemType: item.itemType,
                     unitPrice: Number(item.unitPrice ?? 0),
+                    vehiclePrices: (item.vehiclePrices || []).map((vp) => ({
+                        makeId: String(vp.makeId),
+                        modelId: String(vp.modelId),
+                        makeName: vp.makeName,
+                        modelName: vp.modelName,
+                        unitPrice: Number(vp.unitPrice ?? 0)
+                    })),
                     currency: item.currency ?? "INR",
                     unit: item.unit ?? "unit",
                     sku: item.sku ?? ""
                 }))
             });
+        },
+
+        listTechnicians: async (req, res) => {
+            if (!isInspector) return fail(res, 403, "FORBIDDEN", "Only inspectors can access technician selection.");
+            const items = await listTechnicianDirectory();
+            return res.json({ items });
         },
 
         listAssignments: async (req, res) => {
@@ -272,6 +531,9 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
 
                 bookingRef = booking.bookingReference;
                 nextOffer = await offerToNextStaff({ serviceRequest: booking, role, session });
+                if (!isInspector && nextOffer?.offered) {
+                    booking.technicianSelectionSource = "auto";
+                }
                 await booking.save({ session });
                 return true;
             });
@@ -341,92 +603,43 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                 return fail(res, 400, "INVALID_OTP", "Customer verification OTP does not match. Ask the customer for their 6-digit code.");
             }
 
-            const rawParts = input.requiresParts ? input.requiredParts : [];
-            const planModified = Boolean(input.planModified);
-            const rawCustomServices = planModified ? (input.addedCustomServices || []) : [];
+            let chosenTechnician = null;
+            if (input.preferredTechnicianId) {
+                const [techUser, techProfile] = await Promise.all([
+                    User.findOne({
+                        _id: input.preferredTechnicianId,
+                        role: ROLES.TECHNICIAN,
+                        status: ACCOUNT_STATUS.ACTIVE,
+                        isEmailVerified: true
+                    }).select("name").lean(),
+                    StaffProfile.findOne({
+                        userId: input.preferredTechnicianId,
+                        role: ROLES.TECHNICIAN,
+                        employmentStatus: EMPLOYMENT_STATUS.ACTIVE
+                    }).select("employeeId").lean()
+                ]);
+                if (!techUser || !techProfile) {
+                    return fail(res, 400, "INVALID_TECHNICIAN", "Selected technician is unavailable or inactive.");
+                }
+                chosenTechnician = techUser;
+            }
 
-            const referencedCatalogIds = [
-                ...rawParts.map((p) => p.catalogItemId),
-                ...rawCustomServices.map((s) => s.catalogItemId)
-            ].filter(Boolean);
-            const referencedCatalogDocs = referencedCatalogIds.length
-                ? await CatalogItem.find({ _id: condition("$in", referencedCatalogIds), isActive: true }).lean()
-                : [];
-            const catalogMap = new Map(referencedCatalogDocs.map((c) => [String(c._id), c]));
-
-            const parts = rawParts.map((p) => {
-                const catalog = p.catalogItemId ? catalogMap.get(String(p.catalogItemId)) : null;
-                return catalog ? {
-                    catalogItemId: catalog._id,
-                    name: catalog.name,
-                    quantity: p.quantity,
-                    estimatedUnitCost: Number(catalog.unitPrice ?? 0),
-                    isManualNewItem: false,
-                    notes: p.notes
-                } : {
-                    catalogItemId: null,
-                    name: p.name,
-                    quantity: p.quantity,
-                    estimatedUnitCost: Number(p.estimatedUnitCost ?? 0),
-                    isManualNewItem: true,
-                    notes: p.notes
-                };
-            });
-
-            const customServices = rawCustomServices.map((s) => {
-                const catalog = s.catalogItemId ? catalogMap.get(String(s.catalogItemId)) : null;
-                return catalog ? {
-                    catalogItemId: catalog._id,
-                    name: catalog.name,
-                    estimatedCost: Number(catalog.unitPrice ?? 0),
-                    isManualNewItem: false,
-                    notes: s.notes
-                } : {
-                    catalogItemId: null,
-                    name: s.name,
-                    estimatedCost: Number(s.estimatedCost ?? 0),
-                    isManualNewItem: true,
-                    notes: s.notes
-                };
-            });
-
-            const partsTotal = parts.reduce((sum, p) => sum + (p.quantity * p.estimatedUnitCost), 0);
-            const customServicesTotal = customServices.reduce((sum, s) => sum + Number(s.estimatedCost || 0), 0);
-            const originalPackagePrice = Number(booking.packageSnapshot.basePrice || 0);
-            const modifiedPackagePrice = planModified
-                ? (input.modifiedPackagePrice !== null && input.modifiedPackagePrice !== undefined
-                    ? Number(input.modifiedPackagePrice)
-                    : originalPackagePrice)
-                : null;
-            const originalChecklist = booking.packageSnapshot.includedChecklist || [];
-            const retainedChecklistItems = planModified
-                ? (input.retainedChecklistItems || [])
-                : originalChecklist;
-            const removedChecklistItems = planModified
-                ? (input.removedChecklistItems?.length
-                    ? input.removedChecklistItems
-                    : originalChecklist.filter((item) => !retainedChecklistItems.includes(item)))
-                : [];
-            const estimatedTotalCost = Number((input.estimatedLaborCost + partsTotal + customServicesTotal).toFixed(2));
             const now = new Date();
+            const { parts, customServices } = await resolveAndBuildReportPayload({
+                booking,
+                input,
+                actorUser: req.user,
+                now
+            });
 
             await mongoose.connection.transaction(async (session) => {
-                booking.inspectionReport = {
-                    findings: input.findings,
-                    recommendedServices: input.recommendedServices,
-                    planModified,
-                    modifiedPackagePrice,
-                    retainedChecklistItems,
-                    removedChecklistItems,
-                    addedCustomServices: customServices,
-                    requiresParts: Boolean(input.requiresParts && parts.length > 0),
-                    requiredParts: parts,
-                    estimatedLaborCost: input.estimatedLaborCost,
-                    estimatedTotalCost,
-                    submittedBy: req.user._id,
-                    submittedAt: now
-                };
                 booking.quotationDecision = { decision: "pending", decidedAt: null, reason: "" };
+                if (chosenTechnician) {
+                    booking.preferredTechnicianId = chosenTechnician._id;
+                    booking.preferredTechnicianSelectedBy = req.user._id;
+                    booking.preferredTechnicianSelectedAt = now;
+                    booking.technicianSelectionSource = "inspector";
+                }
                 booking.inspectionCompletedAt = now;
                 booking.inspectionOtpHash = undefined;
                 booking.inspectionOtpEnc = undefined;
@@ -452,41 +665,7 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                 );
             });
 
-            const manualItemCandidates = [
-                ...parts.filter((p) => p.isManualNewItem).map((p) => ({
-                    name: p.name,
-                    itemType: "part",
-                    suggestedPrice: Number(p.estimatedUnitCost ?? 0),
-                    notes: p.notes || ""
-                })),
-                ...customServices.filter((s) => s.isManualNewItem).map((s) => ({
-                    name: s.name,
-                    itemType: "service",
-                    suggestedPrice: Number(s.estimatedCost ?? 0),
-                    notes: s.notes || ""
-                }))
-            ];
-            for (const candidate of manualItemCandidates) {
-                const nameRegex = new RegExp(`^${candidate.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-                const [existsInCatalog, existsInPending] = await Promise.all([
-                    CatalogItem.exists({ itemType: candidate.itemType, name: nameRegex }),
-                    CatalogItemRequest.exists({ bookingId: booking._id, itemType: candidate.itemType, name: nameRegex })
-                ]);
-                if (!existsInCatalog && !existsInPending && candidate.name.length >= 2) {
-                    await CatalogItemRequest.create({
-                        name: candidate.name,
-                        itemType: candidate.itemType,
-                        suggestedPrice: candidate.suggestedPrice,
-                        currency: booking.packageSnapshot?.currency || "INR",
-                        unit: candidate.itemType === "part" ? "unit" : "service",
-                        notes: candidate.notes,
-                        bookingId: booking._id,
-                        bookingReference: booking.bookingReference,
-                        requestedByUserId: req.user._id,
-                        requestedByName: req.user.name
-                    });
-                }
-            }
+            await queueManualCatalogRequests({ booking, parts, customServices, actorUser: req.user });
 
             await audit("inspection_report_submitted", req.user._id, {
                 actorId: req.user._id,
@@ -507,6 +686,55 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             return res.json({
                 message: "Inspection report verified and sent to the customer for approval before technician dispatch.",
                 awaitingCustomerApproval: true
+            });
+        },
+
+        updateServiceItems: async (req, res) => {
+            if (isInspector) return fail(res, 403, "FORBIDDEN", "Only technicians can update service job items.");
+            const { id } = req.params;
+            if (!mongoose.Types.ObjectId.isValid(id)) return fail(res, 404, "NOT_FOUND", "Assignment not found.");
+
+            const offer = await AssignmentRequest.findOne({
+                _id: id,
+                inspectorId: req.user._id,
+                role: ROLES.TECHNICIAN,
+                status: ASSIGNMENT_STATUS.ACCEPTED
+            }).lean();
+            if (!offer) return fail(res, 404, "ASSIGNMENT_NOT_FOUND", "Active service assignment not found.");
+
+            const booking = await ServiceRequest.findOne({ _id: offer.serviceRequestId });
+            if (!booking || String(booking.assignedTechnicianId) !== String(req.user._id)) {
+                return fail(res, 409, "UPDATE_NOT_ALLOWED", "This service job is no longer assigned to you.");
+            }
+            if (booking.status !== BOOKING_STATUS.TECHNICIAN_ASSIGNED) {
+                return fail(res, 409, "UPDATE_NOT_ALLOWED", "Only active assigned service jobs can be edited.");
+            }
+
+            const now = new Date();
+            const { parts, customServices } = await resolveAndBuildReportPayload({
+                booking,
+                input: req.input,
+                actorUser: req.user,
+                now
+            });
+            // Customer is on-site with technician — keep status as technician_assigned (no re-approval hold)
+            if (booking.quotationDecision?.decision !== "approved") {
+                booking.quotationDecision = { decision: "approved", decidedAt: now, reason: "Updated on-site with customer" };
+            }
+            await booking.save();
+
+            await queueManualCatalogRequests({ booking, parts, customServices, actorUser: req.user });
+
+            await audit("technician_items_updated", req.user._id, {
+                actorId: req.user._id,
+                targetId: booking._id,
+                targetType: "service_request",
+                summary: `Technician updated parts/package items on ${booking.bookingReference} without re-approval`
+            });
+
+            return res.json({
+                message: "Job parts and package updated directly (customer approval not required).",
+                inspectionReport: booking.inspectionReport
             });
         },
 
@@ -584,6 +812,36 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
             };
 
             const now = new Date();
+            let manualCandidatesFromCompletion = null;
+            const hasInlinePlanUpdate = [
+                input.planModified,
+                input.modifiedPackagePrice,
+                input.retainedChecklistItems,
+                input.removedChecklistItems,
+                input.addedCustomServices,
+                input.requiresParts,
+                input.requiredParts,
+                input.estimatedLaborCost
+            ].some((v) => v !== undefined);
+            if (hasInlinePlanUpdate) {
+                manualCandidatesFromCompletion = await resolveAndBuildReportPayload({
+                    booking,
+                    input: {
+                        findings: input.findings,
+                        planModified: input.planModified ?? booking.inspectionReport?.planModified ?? false,
+                        modifiedPackagePrice: input.modifiedPackagePrice ?? booking.inspectionReport?.modifiedPackagePrice ?? null,
+                        retainedChecklistItems: input.retainedChecklistItems ?? booking.inspectionReport?.retainedChecklistItems ?? [],
+                        removedChecklistItems: input.removedChecklistItems ?? booking.inspectionReport?.removedChecklistItems ?? [],
+                        addedCustomServices: input.addedCustomServices ?? booking.inspectionReport?.addedCustomServices ?? [],
+                        requiresParts: input.requiresParts ?? booking.inspectionReport?.requiresParts ?? false,
+                        requiredParts: input.requiredParts ?? booking.inspectionReport?.requiredParts ?? [],
+                        estimatedLaborCost: input.estimatedLaborCost ?? booking.inspectionReport?.estimatedLaborCost ?? 0
+                    },
+                    actorUser: req.user,
+                    now
+                });
+            }
+
             const planModified = Boolean(booking.inspectionReport?.planModified);
             const originalPackageAmount = Number(booking.packageSnapshot.basePrice || 0);
             const packageAmount = (planModified && booking.inspectionReport?.modifiedPackagePrice !== null && booking.inspectionReport?.modifiedPackagePrice !== undefined)
@@ -664,6 +922,7 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                         name: booking.packageSnapshot.name,
                         amount: packageAmount,
                         originalAmount: originalPackageAmount,
+                        discountAmount: Number(booking.packageSnapshot?.discountAmount || 0),
                         planModified,
                         retainedServices: booking.inspectionReport?.retainedChecklistItems || [],
                         removedServices: booking.inspectionReport?.removedChecklistItems || []
@@ -683,6 +942,15 @@ export const staffAssignmentHandlers = ({ config, send, role }) => {
                 }], { session });
                 invoice = createdInvoice.toObject();
             });
+
+            if (manualCandidatesFromCompletion) {
+                await queueManualCatalogRequests({
+                    booking,
+                    parts: manualCandidatesFromCompletion.parts,
+                    customServices: manualCandidatesFromCompletion.customServices,
+                    actorUser: req.user
+                });
+            }
 
             await audit("service_completed", req.user._id, {
                 actorId: req.user._id,

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { CarFront, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select } from "@/components/ui/primitives";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark, Select } from "@/components/ui/primitives";
+import { CarCatalogSelector } from "@/features/public/PublicCarSelector";
 import { api } from "@/lib/api";
 import { ConfirmActionModal, VEHICLE_CATEGORY_OPTIONS } from "@/features/admin/constants";
 
@@ -21,59 +22,53 @@ const EMPTY_FORM = {
     isPrimary: false
 };
 
-export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, canManage = true, disabled = false }) {
-    const [vehicles, setVehicles] = useState([]);
+export function CustomerVehiclesPage({ vehicles, selectedVehicleId, onSelect, onChanged, canManage = true, disabled = false }) {
     const [makes, setMakes] = useState([]);
     const [models, setModels] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
+    const [loadingCatalog, setLoadingCatalog] = useState(false);
     const [error, setError] = useState("");
 
     const [addModal, setAddModal] = useState({ open: false, data: EMPTY_FORM, saving: false });
     const [editModal, setEditModal] = useState({ open: false, id: null, data: {}, saving: false });
     const [deleteModal, setDeleteModal] = useState({ open: false, vehicle: null, busy: false });
 
-    const loadAll = useCallback(async () => {
+    const refreshAfterChange = async () => {
+        window.dispatchEvent(new Event("carsarthi:counts-dirty"));
         setLoading(true);
         setError("");
         try {
-            const [vehRes, catalogRes] = await Promise.all([
-                api.get("/customer/vehicles"),
-                api.get("/public/vehicles")
-            ]);
-            const savedVehicles = vehRes.items || [];
-            setVehicles(savedVehicles);
-            setMakes(catalogRes.makes || []);
-            setModels(catalogRes.models || []);
-            return savedVehicles;
+            const res = await api.get("/customer/vehicles");
+            onChanged(res.items);
         } catch (err) {
             setError(err.message);
-            return null;
         } finally {
             setLoading(false);
         }
-    }, []);
-
-    useEffect(() => {
-        void loadAll();
-    }, [loadAll]);
-
-    const refreshAfterChange = async () => {
-        window.dispatchEvent(new Event("carsarthi:counts-dirty"));
-        const updatedVehicles = await loadAll();
-        if (updatedVehicles) onChanged(updatedVehicles);
     };
 
-    const openAdd = () => {
-        const firstMake = makes[0]?.id || "";
-        const firstModel = models.find((m) => m.makeId === firstMake)?.id || "";
+    const openAdd = async () => {
+        setLoadingCatalog(true);
+        let catalog;
+        try {
+            catalog = await api.get("/public/vehicles");
+        } catch (err) {
+            toast.error(err.message);
+            return;
+        } finally {
+            setLoadingCatalog(false);
+        }
+        setMakes(catalog.makes);
+        setModels(catalog.models);
+        const firstMake = catalog.makes[0]?.id || "";
         setAddModal({
             open: true,
             saving: false,
             data: {
                 ...EMPTY_FORM,
-                customMode: makes.length === 0,
+                customMode: catalog.makes.length === 0,
                 makeId: firstMake,
-                modelId: firstModel,
+                modelId: "",
                 isPrimary: vehicles.length === 0
             }
         });
@@ -81,8 +76,12 @@ export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, c
 
     const submitAdd = async (e) => {
         e.preventDefault();
-        setAddModal((p) => ({ ...p, saving: true }));
         const d = addModal.data;
+        if (!d.customMode && (!d.makeId || !d.modelId)) {
+            toast.error("Please select a car company and car model.");
+            return;
+        }
+        setAddModal((p) => ({ ...p, saving: true }));
         const payload = d.customMode
             ? {
                 makeId: d.makeId || null,
@@ -174,14 +173,13 @@ export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, c
     };
 
     const d = addModal.data;
-    const modelsForMake = models.filter((m) => m.makeId === d.makeId);
 
     return (
         <div className="grid gap-4 rounded-xl border border-border bg-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 id="booking-cars-title" className="text-lg font-semibold">My Cars</h2>
-                {canManage && <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs" disabled={loading || disabled} onClick={openAdd}>
-                    <Plus size={15} aria-hidden="true" /> Add Vehicle
+                {canManage && <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs" disabled={loading || loadingCatalog || disabled} onClick={openAdd}>
+                    <Plus size={15} aria-hidden="true" /> {loadingCatalog ? "Loading…" : "Add Vehicle"}
                 </Button>}
             </div>
 
@@ -190,7 +188,7 @@ export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, c
             {loading ? <Loading label="Loading your vehicles…" /> : vehicles.length === 0 ? (
                 <EmptyState icon={CarFront} title="No vehicles saved yet"
                     description="Add your primary own vehicle or multiple family cars to get started."
-                    action={<Button type="button" onClick={openAdd}><Plus size={16} /> Add your first vehicle</Button>} />
+                    action={<Button type="button" disabled={loadingCatalog || disabled} onClick={openAdd}><Plus size={16} /> Add your first vehicle</Button>} />
             ) : (
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
                     {vehicles.map((v) => (
@@ -246,8 +244,8 @@ export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, c
             {/* Add Vehicle Modal */}
             <Modal open={addModal.open} onOpenChange={(open) => setAddModal((p) => ({ ...p, open }))}
                 title="Add Vehicle"
-                description="Choose from the CarSarthi catalog or enter a custom car name if yours isn't listed."
-                size="max-w-xl">
+                description="Pick your car brand with logo and model image, or enter a custom car name if yours isn't listed."
+                size="max-w-2xl">
                 <form className="grid gap-4" onSubmit={submitAdd}>
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3">
                         <span className="text-xs font-medium">Can&apos;t find your car model in the list?</span>
@@ -261,35 +259,32 @@ export function CustomerVehiclesPage({ selectedVehicleId, onSelect, onChanged, c
                     </div>
 
                     {!d.customMode ? (
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div className="field">
-                                <label htmlFor="veh-make">Car company</label>
-                                <Select id="veh-make" required value={d.makeId}
-                                    onChange={(e) => {
-                                        const nextMakeId = e.target.value;
-                                        const firstModel = models.find((m) => m.makeId === nextMakeId)?.id || "";
-                                        setAddModal((p) => ({ ...p, data: { ...p.data, makeId: nextMakeId, modelId: firstModel } }));
-                                    }}>
-                                    {makes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                                </Select>
-                            </div>
-                            <div className="field">
-                                <label htmlFor="veh-model">Car model</label>
-                                <Select id="veh-model" required value={d.modelId}
-                                    onChange={(e) => setAddModal((p) => ({ ...p, data: { ...p.data, modelId: e.target.value } }))}>
-                                    {modelsForMake.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.vehicleCategory})</option>)}
-                                </Select>
-                            </div>
-                        </div>
+                        <CarCatalogSelector
+                            makes={makes}
+                            models={models}
+                            selectedMakeId={d.makeId}
+                            selectedModelId={d.modelId}
+                            required
+                            columnsClass="grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
+                            modelColumnsClass="grid-cols-2 sm:grid-cols-3 md:grid-cols-4"
+                            onSelectMake={(make) => setAddModal((p) => ({
+                                ...p,
+                                data: { ...p.data, makeId: make.id, modelId: "" }
+                            }))}
+                            onSelectModel={(model) => setAddModal((p) => ({
+                                ...p,
+                                data: { ...p.data, modelId: model.id }
+                            }))}
+                        />
                     ) : (
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="field">
-                                <label htmlFor="veh-custom-make">Car company</label>
+                                <label htmlFor="veh-custom-make">Car company<RequiredMark /></label>
                                 <Input id="veh-custom-make" required placeholder="e.g. Mahindra" value={d.requestedMakeName}
                                     onChange={(e) => setAddModal((p) => ({ ...p, data: { ...p.data, makeId: "", requestedMakeName: e.target.value } }))} />
                             </div>
                             <div className="field">
-                                <label htmlFor="veh-custom-model">Car model name</label>
+                                <label htmlFor="veh-custom-model">Car model name<RequiredMark /></label>
                                 <Input id="veh-custom-model" required placeholder="e.g. XUV 3XO" value={d.requestedModelName}
                                     onChange={(e) => setAddModal((p) => ({ ...p, data: { ...p.data, requestedModelName: e.target.value } }))} />
                             </div>

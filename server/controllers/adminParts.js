@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import { CatalogItem } from "../models/CatalogItem.js";
 import { CatalogItemRequest } from "../models/CatalogItemRequest.js";
+import { VehicleMake } from "../models/VehicleMake.js";
+import { VehicleModel } from "../models/VehicleModel.js";
 import { audit, condition, fail } from "../utills/auth.js";
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -22,12 +24,43 @@ const uniqueItemSlug = async (itemType, name, excludeId = null) => {
     return candidate;
 };
 
+const resolveVehiclePricesInput = async (entries = []) => {
+    const cleanEntries = Array.isArray(entries) ? entries.filter((e) => e?.modelId && Number(e.unitPrice) >= 0) : [];
+    if (!cleanEntries.length) return [];
+
+    const deduped = new Map();
+    for (const entry of cleanEntries) {
+        deduped.set(String(entry.modelId), Number(entry.unitPrice));
+    }
+
+    const modelIds = [...deduped.keys()];
+    const models = await VehicleModel.find({ _id: condition("$in", modelIds) }).lean();
+    const makeIds = [...new Set(models.map((m) => String(m.makeId)).filter(Boolean))];
+    const makes = makeIds.length ? await VehicleMake.find({ _id: condition("$in", makeIds) }).lean() : [];
+    const makeMap = new Map(makes.map((m) => [String(m._id), m]));
+
+    return models.map((model) => ({
+        makeId: model.makeId,
+        modelId: model._id,
+        makeName: makeMap.get(String(model.makeId))?.name ?? "",
+        modelName: model.name,
+        unitPrice: deduped.get(String(model._id)) ?? 0
+    }));
+};
+
 export const serializeCatalogItem = (item) => ({
     id: String(item._id),
     name: item.name,
     slug: item.slug,
     itemType: item.itemType,
     unitPrice: Number(item.unitPrice ?? 0),
+    vehiclePrices: (item.vehiclePrices || []).map((vp) => ({
+        makeId: String(vp.makeId),
+        modelId: String(vp.modelId),
+        makeName: vp.makeName,
+        modelName: vp.modelName,
+        unitPrice: Number(vp.unitPrice ?? 0)
+    })),
     currency: item.currency ?? "INR",
     unit: item.unit ?? "unit",
     sku: item.sku ?? "",
@@ -47,6 +80,9 @@ const serializeItemRequest = (reqDoc) => ({
     notes: reqDoc.notes ?? "",
     bookingId: reqDoc.bookingId ? String(reqDoc.bookingId) : null,
     bookingReference: reqDoc.bookingReference ?? "",
+    vehicleModelId: reqDoc.vehicleModelId ? String(reqDoc.vehicleModelId) : null,
+    vehicleMakeName: reqDoc.vehicleMakeName ?? "",
+    vehicleModelName: reqDoc.vehicleModelName ?? "",
     requestedByUserId: String(reqDoc.requestedByUserId),
     requestedByName: reqDoc.requestedByName ?? "",
     status: reqDoc.status,
@@ -85,9 +121,11 @@ export const adminPartsHandlers = () => ({
             return fail(res, 409, "DUPLICATE_ITEM", `A ${input.itemType} with this name already exists in the catalog.`);
         }
 
+        const vehiclePrices = await resolveVehiclePricesInput(input.vehiclePrices);
         const slug = await uniqueItemSlug(input.itemType, input.name);
         const created = await CatalogItem.create({
             ...input,
+            vehiclePrices,
             slug,
             createdBy: req.user._id,
             updatedBy: req.user._id
@@ -97,7 +135,7 @@ export const adminPartsHandlers = () => ({
             actorId: req.user._id,
             targetId: created._id,
             targetType: "catalog_item",
-            summary: `Added ${created.itemType} catalog item ${created.name} (${created.currency} ${created.unitPrice})`
+            summary: `Added ${created.itemType} catalog item ${created.name} (${vehiclePrices.length} car-specific price(s))`
         });
 
         return res.status(201).json({ item: serializeCatalogItem(created.toObject()) });
@@ -117,10 +155,11 @@ export const adminPartsHandlers = () => ({
             return fail(res, 409, "DUPLICATE_ITEM", `Another ${input.itemType} already uses this name.`);
         }
 
+        const vehiclePrices = await resolveVehiclePricesInput(input.vehiclePrices);
         const slug = await uniqueItemSlug(input.itemType, input.name, id);
         const updated = await CatalogItem.findByIdAndUpdate(
             id,
-            { ...input, slug, updatedBy: req.user._id },
+            { ...input, vehiclePrices, slug, updatedBy: req.user._id },
             { returnDocument: "after", runValidators: true }
         ).lean();
         if (!updated) return fail(res, 404, "NOT_FOUND", "Catalog item not found.");
@@ -129,7 +168,7 @@ export const adminPartsHandlers = () => ({
             actorId: req.user._id,
             targetId: updated._id,
             targetType: "catalog_item",
-            summary: `Updated ${updated.itemType} catalog item ${updated.name} (${updated.currency} ${updated.unitPrice})`
+            summary: `Updated ${updated.itemType} catalog item ${updated.name} (${vehiclePrices.length} car-specific price(s))`
         });
 
         return res.json({ item: serializeCatalogItem(updated) });
@@ -203,6 +242,16 @@ export const adminPartsHandlers = () => ({
         }
 
         const input = req.input;
+        const vehiclePricesInput = [...(input.vehiclePrices || [])];
+        if (
+            requestDoc.vehicleModelId &&
+            !vehiclePricesInput.some((vp) => String(vp.modelId) === String(requestDoc.vehicleModelId)) &&
+            Number(input.unitPrice) > 0
+        ) {
+            vehiclePricesInput.push({ modelId: String(requestDoc.vehicleModelId), unitPrice: Number(input.unitPrice) });
+        }
+        const resolvedVehiclePrices = await resolveVehiclePricesInput(vehiclePricesInput);
+
         let catalogItem = await CatalogItem.findOne({
             itemType: input.itemType,
             name: new RegExp(`^${escapeRegex(input.name)}$`, "i")
@@ -215,6 +264,7 @@ export const adminPartsHandlers = () => ({
                 slug,
                 itemType: input.itemType,
                 unitPrice: input.unitPrice,
+                vehiclePrices: resolvedVehiclePrices,
                 currency: input.currency,
                 unit: input.unit,
                 sku: input.sku,
@@ -225,11 +275,16 @@ export const adminPartsHandlers = () => ({
             });
             catalogItem = created.toObject();
         } else {
+            const mergedMap = new Map(
+                (catalogItem.vehiclePrices || []).map((vp) => [String(vp.modelId), vp])
+            );
+            for (const vp of resolvedVehiclePrices) mergedMap.set(String(vp.modelId), vp);
             catalogItem = await CatalogItem.findByIdAndUpdate(
                 catalogItem._id,
                 {
                     name: input.name,
                     unitPrice: input.unitPrice,
+                    vehiclePrices: [...mergedMap.values()],
                     currency: input.currency,
                     unit: input.unit,
                     sku: input.sku || catalogItem.sku,
@@ -259,7 +314,7 @@ export const adminPartsHandlers = () => ({
             actorId: req.user._id,
             targetId: catalogItem._id,
             targetType: "catalog_item",
-            summary: `Approved new ${catalogItem.itemType} request: ${catalogItem.name} (${catalogItem.currency} ${catalogItem.unitPrice})`
+            summary: `Approved new ${catalogItem.itemType} request: ${catalogItem.name}`
         });
 
         return res.json({

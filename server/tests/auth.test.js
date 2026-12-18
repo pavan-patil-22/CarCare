@@ -116,6 +116,35 @@ test("authentication API with a disposable MongoDB and mocked Brevo", { timeout:
         }
     });
 
+    await suite.test("activity writes are spaced out while roles and session revocations take effect immediately", async () => {
+        const client = api.browser();
+        const login = credentials("session-check@example.test");
+        await seedRole({ ...login, name: "Session Check" }, "customer");
+        assert.equal((await client.post("/auth/login", login)).status, 200);
+        const _id = digest(client.cookies.get("carsarthi.session"));
+        const session = await AuthSession.findById(_id).lean();
+        assert.equal((await client.request("/customer/vehicles")).status, 200);
+        assert.deepEqual((await AuthSession.findById(_id).lean()).lastActiveAt, session.lastActiveAt);
+
+        const absoluteExpiresAt = new Date(Date.now() + 120_000);
+        await AuthSession.updateOne({ _id }, {
+            lastActiveAt: new Date(Date.now() - 120_000),
+            expiresAt: new Date(Date.now() + 60_000),
+            absoluteExpiresAt
+        });
+        assert.equal((await client.request("/auth/me")).status, 200);
+        const refreshed = await AuthSession.findById(_id).lean();
+        assert.deepEqual(refreshed.expiresAt, absoluteExpiresAt);
+        assert.ok(refreshed.lastActiveAt >= session.lastActiveAt);
+
+        await User.updateOne({ _id: session.userId }, { role: "inspector" });
+        assert.equal((await client.request("/customer/vehicles")).status, 403);
+        assert.equal((await client.request("/dashboard/inspector")).status, 200);
+        await User.updateOne({ _id: session.userId }, { $inc: { authVersion: 1 } });
+        assert.equal((await client.request("/auth/me")).body.code, "SESSION_EXPIRED");
+        assert.equal(await AuthSession.findById(_id), null);
+    });
+
     await suite.test("login errors are generic, suspended users lose access, and MFA gates production admins", async () => {
         const client = api.browser();
         const email = "inspector@example.test";
@@ -136,7 +165,7 @@ test("authentication API with a disposable MongoDB and mocked Brevo", { timeout:
         assert.equal((await client.post("/auth/login", credentials(email))).body.code, "ACCOUNT_SUSPENDED");
 
         const production = await openAuthApi({
-            ...authTestEnv, NODE_ENV: "production", APP_URL: "https://carcare.example", CLIENT_URL: "https://carcare.example"
+            ...authTestEnv, NODE_ENV: "production", APP_URL: "https://carsarthi.example", CLIENT_URL: "https://carsarthi.example"
         });
         try {
             const browser = production.browser();
@@ -155,21 +184,21 @@ test("authentication API with a disposable MongoDB and mocked Brevo", { timeout:
         const csrf = await client.token();
         assert.equal((await client.request("/auth/login", { body, csrf, origin: "https://unknown.example" })).status, 403);
         assert.equal((await client.request("/auth/login", { body, csrf })).status, 200);
-        const first = client.cookies.get("carcare.session");
+        const first = client.cookies.get("carsarthi.session");
         assert.equal((await client.request("/auth/logout", { body: {}, csrf })).status, 403);
         assert.equal((await client.post("/auth/login", body)).status, 200);
-        const second = client.cookies.get("carcare.session");
+        const second = client.cookies.get("carsarthi.session");
         assert.notEqual(first, second);
         assert.equal(await AuthSession.exists({ _id: digest(first) }), null);
         assert.equal((await client.post("/auth/logout", {})).status, 204);
-        assert.equal((await client.request("/auth/me", { cookie: "carcare.session=" + second })).body.code, "SESSION_EXPIRED");
+        assert.equal((await client.request("/auth/me", { cookie: "carsarthi.session=" + second })).body.code, "SESSION_EXPIRED");
     });
 
     await suite.test("expired idle and absolute sessions cannot be restored", async () => {
         for (const field of ["expiresAt", "absoluteExpiresAt"]) {
             const client = api.browser();
             await client.post("/auth/login", credentials("technician@example.test"));
-            const token = client.cookies.get("carcare.session");
+            const token = client.cookies.get("carsarthi.session");
             await AuthSession.updateOne({ _id: digest(token) }, { [field]: new Date(0) });
             assert.equal((await client.request("/auth/me")).body.code, "SESSION_EXPIRED");
         }

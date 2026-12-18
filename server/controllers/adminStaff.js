@@ -9,8 +9,9 @@ import { MINUTE, STAFF_INVITATION_LIFETIME } from "../config/auth.js";
 import { ROLES, STAFF_ROLES } from "../middleware/role.js";
 import { AVAILABILITY_STATUS, EMPLOYMENT_STATUS, INVITATION_STATUS } from "../models/constants.js";
 import { activateAccount, deactivateAccount, suspendAccount } from "../services/accountSecurity.js";
+import { getStaffPerformanceMap } from "../services/staffPerformance.js";
 import { hashPassword } from "../utills/password.js";
-import { audit, condition, digest, fail, randomToken, withinLimit } from "../utills/auth.js";
+import { audit, digest, fail, randomToken, withinLimit } from "../utills/auth.js";
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -21,7 +22,9 @@ const computeInvitationStatus = (user) => {
     return user.invitationStatus ?? INVITATION_STATUS.NONE;
 };
 
-const serializeStaff = (user, profile) => ({
+const DEFAULT_PERF = Object.freeze({ acceptedCount: 0, rejectedCount: 0, completedCount: 0, pendingCount: 0 });
+
+const serializeStaff = (user, profile, performance = DEFAULT_PERF) => ({
     id: String(user._id),
     employeeId: profile?.employeeId ?? "",
     name: user.name,
@@ -54,7 +57,13 @@ const serializeStaff = (user, profile) => ({
     availabilityStatus: profile?.availabilityStatus ?? AVAILABILITY_STATUS.OFFLINE,
     lastKnownLocation: profile?.lastKnownLocation ?? null,
     notes: profile?.notes ?? "",
-    hasBusinessRecords: Boolean(profile?.hasBusinessRecords)
+    hasBusinessRecords: Boolean(profile?.hasBusinessRecords),
+    performance: {
+        acceptedCount: performance?.acceptedCount ?? 0,
+        rejectedCount: performance?.rejectedCount ?? 0,
+        completedCount: performance?.completedCount ?? 0,
+        pendingCount: performance?.pendingCount ?? 0
+    }
 });
 
 const employeePrefix = (role) => (role === ROLES.INSPECTOR ? "CC-INS" : "CC-TEC");
@@ -78,58 +87,62 @@ export const adminStaffHandlers = ({ config, send }) => ({
         const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
         const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
 
-        const profileFilter = { role };
-        if (employmentStatus) profileFilter.employmentStatus = employmentStatus;
-        if (availabilityStatus) profileFilter.availabilityStatus = availabilityStatus;
-        if (skill) profileFilter.skills = new RegExp(escapeRegex(skill), "i");
-        if (serviceArea) profileFilter.serviceAreas = new RegExp(escapeRegex(serviceArea), "i");
-        if (vehicleCategory) profileFilter.supportedVehicleCategories = vehicleCategory;
-
-        const matchingProfiles = await StaffProfile.find(profileFilter).lean();
-        const profileByUser = new Map(matchingProfiles.map((p) => [String(p.userId), p]));
-
-        const userFilter = { role, _id: condition("$in", matchingProfiles.map((p) => p.userId)) };
+        const userFilter = { role };
         if (status) userFilter.status = status;
-
-        if (invitationStatus === INVITATION_STATUS.EXPIRED) {
+        if (invitationStatus === INVITATION_STATUS.EXPIRED || invitationStatus === INVITATION_STATUS.PENDING) {
             userFilter.invitationStatus = INVITATION_STATUS.PENDING;
-            userFilter.invitationExpiresAt = condition("$lte", new Date());
-        } else if (invitationStatus === INVITATION_STATUS.PENDING) {
-            userFilter.invitationStatus = INVITATION_STATUS.PENDING;
-            userFilter.invitationExpiresAt = condition("$gt", new Date());
+            userFilter.invitationExpiresAt = invitationStatus === INVITATION_STATUS.EXPIRED
+                ? { $lte: new Date() } : { $gt: new Date() };
         } else if (invitationStatus) {
             userFilter.invitationStatus = invitationStatus;
         }
 
+        const profileFilter = { "profile.role": role };
+        if (employmentStatus) profileFilter["profile.employmentStatus"] = employmentStatus;
+        if (availabilityStatus) profileFilter["profile.availabilityStatus"] = availabilityStatus;
+        if (skill) profileFilter["profile.skills"] = new RegExp(escapeRegex(skill), "i");
+        if (serviceArea) profileFilter["profile.serviceAreas"] = new RegExp(escapeRegex(serviceArea), "i");
+        if (vehicleCategory) profileFilter["profile.supportedVehicleCategories"] = vehicleCategory;
         if (q) {
             const pattern = new RegExp(escapeRegex(q), "i");
-            const profileMatches = matchingProfiles
-                .filter((p) =>
-                    pattern.test(p.employeeId) ||
-                    p.skills?.some((s) => pattern.test(s)) ||
-                    p.serviceAreas?.some((a) => pattern.test(a))
-                )
-                .map((p) => p.userId);
-            userFilter.$or = [
-                { name: pattern },
-                { email: pattern },
-                { phone: pattern },
-                ...(profileMatches.length ? [{ _id: condition("$in", profileMatches) }] : [])
+            profileFilter.$or = [
+                { name: pattern }, { email: pattern }, { phone: pattern },
+                { "profile.employeeId": pattern }, { "profile.skills": pattern }, { "profile.serviceAreas": pattern }
             ];
         }
 
-        const [total, users] = await Promise.all([
-            User.countDocuments(userFilter),
-            User.find(userFilter)
-                .select("+invitationExpiresAt")
-                .sort({ createdAt: -1 })
-                .skip((page - 1) * limit)
-                .limit(limit)
-                .lean()
+        // Join on the unique profile userId and send only the requested page to Node.
+        const [[pageData], allPerfMap] = await Promise.all([
+            User.aggregate([
+                { $match: userFilter },
+                { $project: {
+                    name: 1, email: 1, phone: 1, role: 1, status: 1, isEmailVerified: 1,
+                    invitationStatus: 1, invitedAt: 1, invitationExpiresAt: 1, invitationAcceptedAt: 1,
+                    lastLoginAt: 1, deactivatedAt: 1, statusReason: 1, createdAt: 1, updatedAt: 1
+                } },
+                { $lookup: { from: StaffProfile.collection.name, localField: "_id", foreignField: "userId", as: "profile" } },
+                { $unwind: "$profile" },
+                { $match: profileFilter },
+                { $facet: {
+                    count: [{ $count: "total" }],
+                    users: [{ $sort: { createdAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }]
+                } }
+            ]),
+            getStaffPerformanceMap({ role })
         ]);
+        const total = pageData.count[0]?.total ?? 0;
+
+        const performanceSummary = { acceptedCount: 0, rejectedCount: 0, completedCount: 0, pendingCount: 0 };
+        for (const stats of allPerfMap.values()) {
+            performanceSummary.acceptedCount += stats.acceptedCount;
+            performanceSummary.rejectedCount += stats.rejectedCount;
+            performanceSummary.completedCount += stats.completedCount;
+            performanceSummary.pendingCount += stats.pendingCount;
+        }
 
         return res.json({
-            items: users.map((u) => serializeStaff(u, profileByUser.get(String(u._id)))),
+            items: pageData.users.map((u) => serializeStaff(u, u.profile, allPerfMap.get(String(u._id)))),
+            performanceSummary,
             pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) }
         });
     },
@@ -140,17 +153,24 @@ export const adminStaffHandlers = ({ config, send }) => ({
             return fail(res, 404, "NOT_FOUND", "Staff member not found.");
         }
 
-        const [user, profile, recentAudit] = await Promise.all([
+        const [user, profile, recentAudit, perfMap] = await Promise.all([
             User.findOne({ _id: id, role }).select("+invitationExpiresAt").lean(),
             StaffProfile.findOne({ userId: id, role }).lean(),
-            AuthAudit.find({ $or: [{ userId: id }, { targetId: id }] }).sort({ createdAt: -1 }).limit(15).lean()
+            AuthAudit.find({ $or: [{ userId: id }, { targetId: id }] }).sort({ createdAt: -1 }).limit(15).lean(),
+            getStaffPerformanceMap({ role, staffUserIds: [id] })
         ]);
 
         if (!user || !profile) return fail(res, 404, "NOT_FOUND", "Staff member not found.");
 
+        const perf = perfMap.get(String(user._id)) ?? DEFAULT_PERF;
+
         return res.json({
-            staff: serializeStaff(user, profile),
-            jobHistory: { available: false, reason: "Job and assignment tracking module is not yet implemented.", items: [] },
+            staff: serializeStaff(user, profile, perf),
+            jobHistory: {
+                available: true,
+                reason: `${perf.acceptedCount} accepted · ${perf.rejectedCount} rejected · ${perf.completedCount} completed`,
+                items: []
+            },
             activity: recentAudit.map((item) => ({
                 id: String(item._id),
                 event: item.event,

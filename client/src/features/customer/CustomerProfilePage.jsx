@@ -3,7 +3,7 @@ import { MapPin, Plus, Star, Trash2 } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import { ChangePasswordOtpCard } from "@/components/ChangePasswordOtpCard";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal } from "@/components/ui/primitives";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { api } from "@/lib/api";
 
@@ -146,7 +146,7 @@ export function CustomerProfilePage() {
                     />
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
-                            <label htmlFor="addr-label">Label</label>
+                            <label htmlFor="addr-label">Label<RequiredMark /></label>
                             <Input id="addr-label" required maxLength={40} value={modal.data.label}
                                 onChange={(e) => setModal((p) => ({ ...p, data: { ...p.data, label: e.target.value } }))} />
                         </div>
@@ -157,7 +157,7 @@ export function CustomerProfilePage() {
                         </div>
                     </div>
                     <div className="field">
-                        <label htmlFor="addr-full">Full address</label>
+                        <label htmlFor="addr-full">Full address<RequiredMark /></label>
                         <Input id="addr-full" required minLength={3} maxLength={300} value={modal.data.formattedAddress}
                             onChange={(e) => setModal((p) => ({ ...p, data: { ...p.data, formattedAddress: e.target.value } }))} />
                     </div>

@@ -27,13 +27,13 @@ export const getAuthConfig = (env) => {
         throw new Error("Invalid auth environment configuration");
     }
 
-    const name = (suffix) => `${production ? "__Host-" : ""}carcare.${suffix}`;
+    const name = (suffix) => `${production ? "__Host-" : ""}carsarthi.${suffix}`;
     const cloudName = typeof env.CLOUDINARY_CLOUD_NAME === "string" ? env.CLOUDINARY_CLOUD_NAME.trim() : "";
     const apiKey = typeof env.CLOUDINARY_API_KEY === "string" ? env.CLOUDINARY_API_KEY.trim() : "";
     const apiSecret = typeof env.CLOUDINARY_API_SECRET === "string" ? env.CLOUDINARY_API_SECRET.trim() : "";
     const folder = typeof env.CLOUDINARY_FOLDER === "string" && env.CLOUDINARY_FOLDER.trim()
         ? env.CLOUDINARY_FOLDER.trim()
-        : "carcare";
+        : "carsarthi";
 
     return {
         production,

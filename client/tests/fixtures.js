@@ -6,11 +6,13 @@ import { createServer as createViteServer } from "vite";
 import { openAuthApi, openAuthDatabase, authTestEnv } from "../../server/tests/authHarness.js";
 import { initializeAdmin, seedRole } from "../../server/scripts/seedAccounts.js";
 
-export const password = "CarCare test account only!";
+export const password = "CarSarthi test account only!";
 export const browserEmail = (role) => `${role}@browser.example.test`;
+export const dismissSuccess = (page) => page.getByRole("dialog", { name: "Success", exact: true })
+    .getByRole("button", { name: "Close" }).click();
 
 export const test = base.extend({
-    carcare: [async ({}, use, workerInfo) => {
+    carSarthi: [async ({}, use, workerInfo) => {
         const closeDatabase = await openAuthDatabase();
         let api;
         let vite;
@@ -46,9 +48,9 @@ export const test = base.extend({
     }, { scope: "worker", timeout: 180_000 }]
 });
 
-test.beforeEach(async ({ context, carcare }) => {
+test.beforeEach(async ({ context, carSarthi }) => {
     await context.route("**/*", (route) => {
         const origin = new URL(route.request().url()).origin;
-        return origin === carcare.origin ? route.continue() : route.abort();
+        return origin === carSarthi.origin ? route.continue() : route.abort();
     });
 });

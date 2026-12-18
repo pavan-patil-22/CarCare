@@ -3,9 +3,11 @@ import { CalendarDays, Check, ClipboardCheck, FileText, Inbox, MapPin, Phone, Pl
 import { toast } from "@/components/AppAlerts";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
 import { LocationPickerMap } from "@/components/LocationPickerMap";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea } from "@/components/ui/primitives";
+import { TechnicianPicker } from "@/components/TechnicianPicker";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark, Select, Textarea } from "@/components/ui/primitives";
 import { ConfirmActionModal, formatCurrency, formatDate, parseCommaList } from "@/features/admin/constants";
 import { api } from "@/lib/api";
+import { computePackageDiscount, resolveCatalogItemPrice } from "@/lib/pricing";
 
 const EMPTY_PART = { catalogItemId: null, name: "", quantity: 1, estimatedUnitCost: 0, isManualNewItem: true, notes: "" };
 const EMPTY_CUSTOM_SERVICE = { catalogItemId: null, name: "", estimatedCost: 0, isManualNewItem: true, notes: "" };
@@ -20,13 +22,15 @@ const EMPTY_REPORT = {
     addedCustomServices: [],
     requiresParts: false,
     requiredParts: [{ ...EMPTY_PART }],
-    estimatedLaborCost: 0
+    estimatedLaborCost: 0,
+    preferredTechnicianId: ""
 };
 
 export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) {
     const isInspector = role === "inspector";
     const [data, setData] = useState({ incoming: [], assigned: [], history: [] });
     const [catalogItems, setCatalogItems] = useState([]);
+    const [technicians, setTechnicians] = useState([]);
     const [staffLocation, setStaffLocation] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -36,7 +40,8 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
     // Inspector report + OTP modal
     const [reportModal, setReportModal] = useState({ open: false, offer: null, form: EMPTY_REPORT, saving: false });
 
-    // Technician complete + OTP modal
+    // Technician edit parts/package + complete OTP modals
+    const [techEditModal, setTechEditModal] = useState({ open: false, offer: null, form: EMPTY_REPORT, saving: false });
     const [completeModal, setCompleteModal] = useState({ open: false, offer: null, otp: "", serviceNotes: "", saving: false });
     const [recentInvoice, setRecentInvoice] = useState(null);
     const [billModal, setBillModal] = useState({ open: false, invoice: null });
@@ -45,13 +50,17 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
         if (!silent) setLoading(true);
         setError("");
         try {
-            const [res, availRes, catalogRes] = await Promise.all([
+            const [res, availRes, catalogRes, techRes] = await Promise.all([
                 api.get(`/${role}/assignments`),
                 api.get(`/${role}/availability`).catch(() => null),
-                isInspector ? api.get("/inspector/catalog-items").catch(() => ({ items: [] })) : Promise.resolve({ items: [] })
+                api.get(`/${role}/catalog-items`).catch(() => ({ items: [] })),
+                isInspector ? api.get("/inspector/technicians").catch(() => ({ items: [] })) : Promise.resolve({ items: [] })
             ]);
             setData(res);
-            if (isInspector) setCatalogItems(catalogRes?.items || []);
+            setCatalogItems(catalogRes?.items || []);
+            if (isInspector) {
+                setTechnicians(techRes?.items || []);
+            }
             if (availRes?.availability?.lastKnownLocation) {
                 setStaffLocation(availRes.availability.lastKnownLocation);
             }
@@ -94,12 +103,8 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
         }
     };
 
-    const submitReport = async (e) => {
-        e.preventDefault();
-        if (!reportModal.offer) return;
-        const f = reportModal.form;
-        const bookingPkg = reportModal.offer?.booking?.packageSnapshot || {};
-        const originalChecklist = bookingPkg.includedChecklist || [];
+    const buildPlanPartsPayload = (f, bookingPkg) => {
+        const originalChecklist = bookingPkg?.includedChecklist || [];
         const customServices = f.planModified
             ? f.addedCustomServices.filter((s) => s.name.trim()).map((s) => ({
                 catalogItemId: s.catalogItemId || null,
@@ -119,12 +124,6 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                 notes: p.notes.trim()
             }))
             : [];
-
-        if (f.requiresParts && parts.length === 0) {
-            toast.error("Add at least one required part or uncheck 'Parts replacement required'.");
-            return;
-        }
-
         const retainedChecklistItems = f.planModified ? f.selectedChecklist : originalChecklist;
         const removedChecklistItems = f.planModified
             ? originalChecklist.filter((item) => !f.selectedChecklist.includes(item))
@@ -132,13 +131,10 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
         const modifiedPkgPrice = f.planModified && f.modifiedPackagePrice !== ""
             ? Number(f.modifiedPackagePrice)
             : null;
-
-        setReportModal((p) => ({ ...p, saving: true }));
-        try {
-            const res = await api.post(`/inspector/assignments/${reportModal.offer.id}/report`, {
-                otp: f.otp.trim(),
-                findings: f.findings.trim(),
-                recommendedServices: parseCommaList(f.recommendedServices),
+        return {
+            parts,
+            customServices,
+            payload: {
                 planModified: Boolean(f.planModified),
                 ...(f.planModified ? {
                     modifiedPackagePrice: modifiedPkgPrice,
@@ -146,9 +142,32 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                     removedChecklistItems,
                     addedCustomServices: customServices
                 } : {}),
-                requiresParts: f.requiresParts,
+                requiresParts: Boolean(f.requiresParts && parts.length > 0),
                 requiredParts: parts,
                 estimatedLaborCost: Number(f.estimatedLaborCost) || 0
+            }
+        };
+    };
+
+    const submitReport = async (e) => {
+        e.preventDefault();
+        if (!reportModal.offer) return;
+        const f = reportModal.form;
+        const { parts, payload } = buildPlanPartsPayload(f, reportModal.offer?.booking?.packageSnapshot);
+
+        if (f.requiresParts && parts.length === 0) {
+            toast.error("Add at least one required part or uncheck 'Parts replacement required'.");
+            return;
+        }
+
+        setReportModal((p) => ({ ...p, saving: true }));
+        try {
+            const res = await api.post(`/inspector/assignments/${reportModal.offer.id}/report`, {
+                otp: f.otp.trim(),
+                findings: f.findings.trim(),
+                recommendedServices: parseCommaList(f.recommendedServices),
+                ...payload,
+                preferredTechnicianId: f.preferredTechnicianId || null
             });
             toast.success(res.message);
             setReportModal({ open: false, offer: null, form: EMPTY_REPORT, saving: false });
@@ -157,6 +176,29 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
         } catch (err) {
             toast.error(err.message);
             setReportModal((p) => ({ ...p, saving: false }));
+        }
+    };
+
+    const submitTechItemsUpdate = async (e) => {
+        e.preventDefault();
+        if (!techEditModal.offer) return;
+        const f = techEditModal.form;
+        const { parts, payload } = buildPlanPartsPayload(f, techEditModal.offer?.booking?.packageSnapshot);
+
+        if (f.requiresParts && parts.length === 0) {
+            toast.error("Add at least one part or uncheck 'Parts replacement required'.");
+            return;
+        }
+
+        setTechEditModal((p) => ({ ...p, saving: true }));
+        try {
+            const res = await api.patch(`/technician/assignments/${techEditModal.offer.id}/items`, payload);
+            toast.success(res.message);
+            setTechEditModal({ open: false, offer: null, form: EMPTY_REPORT, saving: false });
+            await load(true);
+        } catch (err) {
+            toast.error(err.message);
+            setTechEditModal((p) => ({ ...p, saving: false }));
         }
     };
 
@@ -187,29 +229,109 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
             mode === "assigned" ? `No assigned ${isInspector ? "inspections" : "services"} yet` :
                 `No ${isInspector ? "inspection" : "service"} history yet`;
 
+    const resolveChecklistItemCarPrice = (svcItem, snap, veh) => {
+        const entry = (snap?.includedItems || []).find((i) => i.name === svcItem);
+        const liveCat = catalogItems.find((c) =>
+            (entry?.catalogItemId && c.id === String(entry.catalogItemId)) ||
+            c.name.trim().toLowerCase() === svcItem.trim().toLowerCase()
+        );
+        if (liveCat) {
+            const qty = Number(entry?.quantity ?? 1);
+            return {
+                unitPrice: resolveCatalogItemPrice(liveCat, veh).unitPrice,
+                quantity: qty
+            };
+        }
+        if (entry) {
+            return {
+                unitPrice: Number(entry.unitPrice ?? 0),
+                quantity: Number(entry.quantity ?? 1)
+            };
+        }
+        return null;
+    };
+
+    const computePackagePriceForSelection = (selectedNames, snap, veh) => {
+        const checklist = snap?.includedChecklist || [];
+        const hasCatalogEntries = checklist.some((name) => resolveChecklistItemCarPrice(name, snap, veh) !== null);
+        if (!hasCatalogEntries) return Number(snap?.basePrice ?? 0);
+        const retainedSubtotal = selectedNames.reduce((sum, name) => {
+            const resolved = resolveChecklistItemCarPrice(name, snap, veh);
+            return resolved ? sum + resolved.unitPrice * resolved.quantity : sum;
+        }, 0);
+        const discountAmt = computePackageDiscount(retainedSubtotal, snap?.discountType, snap?.discountValue);
+        return Math.max(0, Number((retainedSubtotal - discountAmt).toFixed(2)));
+    };
+
     const catalogParts = catalogItems.filter((item) => item.itemType === "part");
     const catalogServices = catalogItems.filter((item) => item.itemType === "service");
 
-    const addCatalogServiceToReport = (catalogId) => {
+    const openTechEditModal = (item) => {
+        const b = item.booking;
+        const rep = b.inspectionReport || {};
+        const snap = b.packageSnapshot || {};
+        const retained = rep.planModified && rep.retainedChecklistItems?.length
+            ? [...rep.retainedChecklistItems]
+            : [...(snap.includedChecklist || [])];
+        const modPrice = rep.planModified && rep.modifiedPackagePrice !== null && rep.modifiedPackagePrice !== undefined
+            ? String(rep.modifiedPackagePrice)
+            : String(computePackagePriceForSelection(retained, snap, b.vehicleSnapshot));
+        const customSvcs = (rep.addedCustomServices || []).map((s) => ({
+            catalogItemId: s.catalogItemId || null,
+            name: s.name || "",
+            estimatedCost: Number(s.estimatedCost ?? 0),
+            isManualNewItem: !s.catalogItemId,
+            notes: s.notes || ""
+        }));
+        const reqParts = (rep.requiredParts || []).length
+            ? rep.requiredParts.map((part) => ({
+                catalogItemId: part.catalogItemId || null,
+                name: part.name || "",
+                quantity: Number(part.quantity ?? 1),
+                estimatedUnitCost: Number(part.estimatedUnitCost ?? 0),
+                isManualNewItem: !part.catalogItemId,
+                notes: part.notes || ""
+            }))
+            : [{ ...EMPTY_PART }];
+        setTechEditModal({
+            open: true,
+            offer: item,
+            form: {
+                ...EMPTY_REPORT,
+                planModified: Boolean(rep.planModified),
+                selectedChecklist: retained,
+                modifiedPackagePrice: modPrice,
+                addedCustomServices: customSvcs,
+                requiresParts: Boolean(rep.requiresParts && (rep.requiredParts || []).length > 0),
+                requiredParts: reqParts,
+                estimatedLaborCost: Number(rep.estimatedLaborCost ?? 0)
+            },
+            saving: false
+        });
+    };
+
+    const addCatalogServiceTo = (setter, catalogId, veh) => {
         const picked = catalogServices.find((item) => item.id === catalogId);
         if (!picked) return;
-        setReportModal((p) => ({
+        const resolved = resolveCatalogItemPrice(picked, veh);
+        setter((p) => ({
             ...p,
             form: {
                 ...p.form,
                 planModified: true,
                 addedCustomServices: [
                     ...p.form.addedCustomServices,
-                    { catalogItemId: picked.id, name: picked.name, estimatedCost: picked.unitPrice, isManualNewItem: false, notes: "" }
+                    { catalogItemId: picked.id, name: picked.name, estimatedCost: resolved.unitPrice, isManualNewItem: false, notes: "" }
                 ]
             }
         }));
     };
 
-    const addCatalogPartToReport = (catalogId) => {
+    const addCatalogPartTo = (setter, catalogId, veh) => {
         const picked = catalogParts.find((item) => item.id === catalogId);
         if (!picked) return;
-        setReportModal((p) => {
+        const resolved = resolveCatalogItemPrice(picked, veh);
+        setter((p) => {
             const existing = p.form.requiredParts.filter((row) => row.name.trim() || row.catalogItemId);
             return {
                 ...p,
@@ -218,23 +340,278 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                     requiresParts: true,
                     requiredParts: [
                         ...existing,
-                        { catalogItemId: picked.id, name: picked.name, quantity: 1, estimatedUnitCost: picked.unitPrice, isManualNewItem: false, notes: "" }
+                        { catalogItemId: picked.id, name: picked.name, quantity: 1, estimatedUnitCost: resolved.unitPrice, isManualNewItem: false, notes: "" }
                     ]
                 }
             };
         });
     };
 
+    const renderPlanAndPartsFields = (modalState, setter, idPrefix) => {
+        const mf = modalState.form;
+        const bookingObj = modalState.offer?.booking;
+        const veh = bookingObj?.vehicleSnapshot || null;
+        const pkgSnap = bookingObj?.packageSnapshot;
+        const hasManualSvc = mf.planModified && mf.addedCustomServices.some((s) => !s.catalogItemId);
+        const hasManualPrt = mf.requiresParts && mf.requiredParts.some((p) => !p.catalogItemId);
+        const customSvcsSum = mf.planModified
+            ? mf.addedCustomServices.filter((s) => s.name.trim()).reduce((sum, s) => sum + (Number(s.estimatedCost) || 0), 0)
+            : 0;
+        const partsSum = mf.requiresParts
+            ? mf.requiredParts.reduce((sum, p) => sum + ((Number(p.quantity) || 0) * (Number(p.estimatedUnitCost) || 0)), 0)
+            : 0;
+        const totalEst = (Number(mf.estimatedLaborCost) || 0) + partsSum + customSvcsSum;
+
+        return (
+            <>
+                <div className="grid gap-3 rounded-lg border border-[#bed6fa] bg-[#f4f8ff] p-3.5">
+                    <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                        <input type="checkbox" className="accent-primary" checked={mf.planModified}
+                            onChange={(e) => setter((p) => ({ ...p, form: { ...p.form, planModified: e.target.checked } }))} />
+                        Modify selected package plan for this customer
+                    </label>
+
+                    {mf.planModified && (
+                        <div className="grid gap-3">
+                            {veh && (
+                                <p className="text-xs font-semibold text-primary">
+                                    Showing car-specific prices for {veh.makeName} {veh.modelName}
+                                </p>
+                            )}
+                            {(pkgSnap?.includedChecklist?.length || 0) > 0 && (
+                                <div className="grid gap-1.5">
+                                    <span className="text-xs font-semibold text-foreground">
+                                        Package services ({pkgSnap.name}) — uncheck items not wanted
+                                    </span>
+                                    <div className="grid gap-1.5 sm:grid-cols-2">
+                                        {pkgSnap.includedChecklist.map((svcItem) => {
+                                            const checked = mf.selectedChecklist.includes(svcItem);
+                                            const resolvedItem = resolveChecklistItemCarPrice(svcItem, pkgSnap, veh);
+                                            return (
+                                                <label key={svcItem} className="flex items-center justify-between gap-2 rounded border border-border bg-white px-2.5 py-1.5 text-xs">
+                                                    <span className="flex items-center gap-2">
+                                                        <input
+                                                            type="checkbox"
+                                                            className="accent-primary"
+                                                            checked={checked}
+                                                            onChange={(e) => setter((p) => {
+                                                                const nextSelected = e.target.checked
+                                                                    ? [...p.form.selectedChecklist, svcItem]
+                                                                    : p.form.selectedChecklist.filter((x) => x !== svcItem);
+                                                                const nextModifiedPrice = computePackagePriceForSelection(
+                                                                    nextSelected,
+                                                                    p.offer?.booking?.packageSnapshot,
+                                                                    p.offer?.booking?.vehicleSnapshot
+                                                                );
+                                                                return {
+                                                                    ...p,
+                                                                    form: {
+                                                                        ...p.form,
+                                                                        selectedChecklist: nextSelected,
+                                                                        modifiedPackagePrice: String(nextModifiedPrice)
+                                                                    }
+                                                                };
+                                                            })}
+                                                        />
+                                                        <span className={checked ? "" : "line-through text-muted-foreground"}>{svcItem}</span>
+                                                    </span>
+                                                    {resolvedItem && (
+                                                        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                                                            {formatCurrency(resolvedItem.unitPrice * resolvedItem.quantity, pkgSnap?.currency || "INR")}
+                                                        </span>
+                                                    )}
+                                                </label>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="field max-w-xs">
+                                <label htmlFor={`${idPrefix}-modified-pkg-price`} className="text-xs">Modified package price (for this booking)</label>
+                                <Input
+                                    id={`${idPrefix}-modified-pkg-price`}
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    value={mf.modifiedPackagePrice}
+                                    onChange={(e) => setter((p) => ({ ...p, form: { ...p.form, modifiedPackagePrice: e.target.value } }))}
+                                />
+                            </div>
+
+                            <div className="grid gap-2">
+                                <span className="text-xs font-semibold text-foreground">Add extra services (from Admin catalog or manual request)</span>
+                                {catalogServices.length > 0 && (
+                                    <Select
+                                        aria-label="Select extra service from admin catalog"
+                                        value=""
+                                        onChange={(e) => { if (e.target.value) addCatalogServiceTo(setter, e.target.value, veh); }}
+                                    >
+                                        <option value="">+ Select service from Admin catalog (auto-sets price)…</option>
+                                        {catalogServices.map((svc) => (
+                                            <option key={svc.id} value={svc.id}>
+                                                {svc.name} — {formatCurrency(resolveCatalogItemPrice(svc, veh).unitPrice, svc.currency)}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                )}
+                                {mf.addedCustomServices.map((svc, idx) => (
+                                    <div key={idx} className="grid gap-2 sm:grid-cols-[1.6fr_0.9fr_1.2fr_auto] items-end rounded border border-border bg-white p-2.5">
+                                        <div className="field">
+                                            <label className="text-xs">{svc.catalogItemId ? "Catalog service" : "Manual service name"}</label>
+                                            <Input value={svc.name} readOnly={Boolean(svc.catalogItemId)} placeholder="e.g. Underbody anti-rust wash"
+                                                onChange={(e) => setter((p) => {
+                                                    const next = [...p.form.addedCustomServices];
+                                                    next[idx] = { ...next[idx], name: e.target.value };
+                                                    return { ...p, form: { ...p.form, addedCustomServices: next } };
+                                                })} />
+                                        </div>
+                                        <div className="field">
+                                            <label className="text-xs">Cost {svc.catalogItemId ? "(Auto)" : ""}</label>
+                                            <Input type="number" min={0} step="0.01" readOnly={Boolean(svc.catalogItemId)} value={svc.estimatedCost}
+                                                onChange={(e) => setter((p) => {
+                                                    const next = [...p.form.addedCustomServices];
+                                                    next[idx] = { ...next[idx], estimatedCost: e.target.value };
+                                                    return { ...p, form: { ...p.form, addedCustomServices: next } };
+                                                })} />
+                                        </div>
+                                        <div className="field">
+                                            <label className="text-xs">Notes</label>
+                                            <Input value={svc.notes} placeholder="Optional note"
+                                                onChange={(e) => setter((p) => {
+                                                    const next = [...p.form.addedCustomServices];
+                                                    next[idx] = { ...next[idx], notes: e.target.value };
+                                                    return { ...p, form: { ...p.form, addedCustomServices: next } };
+                                                })} />
+                                        </div>
+                                        <Button type="button" variant="outline" className="min-h-11 px-2.5 text-destructive"
+                                            onClick={() => setter((p) => ({
+                                                ...p,
+                                                form: { ...p.form, addedCustomServices: p.form.addedCustomServices.filter((_, i) => i !== idx) }
+                                            }))}>
+                                            <Trash2 size={14} />
+                                        </Button>
+                                    </div>
+                                ))}
+                                {hasManualSvc && (
+                                    <p role="note" className="rounded border border-[#f5d293] bg-[#fff8ea] px-3 py-2 text-xs text-[#7c510a]">
+                                        If you don't know the actual price, just ask about the part or price to admin then add. Manual items are sent to Admin as a new item request.
+                                    </p>
+                                )}
+                                <Button type="button" variant="outline" className="justify-self-start min-h-9 px-3 text-xs bg-white"
+                                    onClick={() => setter((p) => ({
+                                        ...p,
+                                        form: { ...p.form, addedCustomServices: [...p.form.addedCustomServices, { ...EMPTY_CUSTOM_SERVICE }] }
+                                    }))}>
+                                    <Plus size={14} /> Add Manual Service (Not in list)
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3.5">
+                    <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                        <input type="checkbox" className="accent-primary" checked={mf.requiresParts}
+                            onChange={(e) => setter((p) => ({ ...p, form: { ...p.form, requiresParts: e.target.checked } }))} />
+                        Parts replacement required
+                    </label>
+
+                    {mf.requiresParts && (
+                        <div className="grid gap-2.5">
+                            {catalogParts.length > 0 && (
+                                <Select
+                                    aria-label="Select required part from admin catalog"
+                                    value=""
+                                    onChange={(e) => { if (e.target.value) addCatalogPartTo(setter, e.target.value, veh); }}
+                                >
+                                    <option value="">+ Select part from Admin catalog (auto-sets price)…</option>
+                                    {catalogParts.map((partItem) => (
+                                        <option key={partItem.id} value={partItem.id}>
+                                            {partItem.name} — {formatCurrency(resolveCatalogItemPrice(partItem, veh).unitPrice, partItem.currency)} / {partItem.unit || "unit"}
+                                        </option>
+                                    ))}
+                                </Select>
+                            )}
+                            {mf.requiredParts.map((part, idx) => (
+                                <div key={idx} className="grid gap-2 sm:grid-cols-[1.6fr_0.6fr_0.9fr_1.2fr_auto] items-end rounded border border-border bg-card p-2.5">
+                                    <div className="field">
+                                        <label className="text-xs">{part.catalogItemId ? "Catalog part" : "Manual part name"}<RequiredMark /></label>
+                                        <Input required readOnly={Boolean(part.catalogItemId)} value={part.name} placeholder="Brake pad set"
+                                            onChange={(e) => setter((p) => {
+                                                const next = [...p.form.requiredParts];
+                                                next[idx] = { ...next[idx], name: e.target.value };
+                                                return { ...p, form: { ...p.form, requiredParts: next } };
+                                            })} />
+                                    </div>
+                                    <div className="field">
+                                        <label className="text-xs">Qty<RequiredMark /></label>
+                                        <Input type="number" min={1} max={100} required value={part.quantity}
+                                            onChange={(e) => setter((p) => {
+                                                const next = [...p.form.requiredParts];
+                                                next[idx] = { ...next[idx], quantity: e.target.value };
+                                                return { ...p, form: { ...p.form, requiredParts: next } };
+                                            })} />
+                                    </div>
+                                    <div className="field">
+                                        <label className="text-xs">Unit cost {part.catalogItemId ? "(Auto)" : ""}<RequiredMark /></label>
+                                        <Input type="number" min={0} step="0.01" required readOnly={Boolean(part.catalogItemId)} value={part.estimatedUnitCost}
+                                            onChange={(e) => setter((p) => {
+                                                const next = [...p.form.requiredParts];
+                                                next[idx] = { ...next[idx], estimatedUnitCost: e.target.value };
+                                                return { ...p, form: { ...p.form, requiredParts: next } };
+                                            })} />
+                                    </div>
+                                    <div className="field">
+                                        <label className="text-xs">Notes</label>
+                                        <Input value={part.notes} placeholder="OEM"
+                                            onChange={(e) => setter((p) => {
+                                                const next = [...p.form.requiredParts];
+                                                next[idx] = { ...next[idx], notes: e.target.value };
+                                                return { ...p, form: { ...p.form, requiredParts: next } };
+                                            })} />
+                                    </div>
+                                    <Button type="button" variant="outline" className="min-h-11 px-2.5 text-destructive"
+                                        disabled={mf.requiredParts.length <= 1}
+                                        onClick={() => setter((p) => ({
+                                            ...p,
+                                            form: { ...p.form, requiredParts: p.form.requiredParts.filter((_, i) => i !== idx) }
+                                        }))}>
+                                        <Trash2 size={14} />
+                                    </Button>
+                                </div>
+                            ))}
+                            {hasManualPrt && (
+                                <p role="note" className="rounded border border-[#f5d293] bg-[#fff8ea] px-3 py-2 text-xs text-[#7c510a]">
+                                    If you don't know the actual price, just ask about the part or price to admin then add. Manual parts are sent to Admin as a new item request.
+                                </p>
+                            )}
+                            <Button type="button" variant="outline" className="justify-self-start min-h-9 px-3 text-xs"
+                                onClick={() => setter((p) => ({
+                                    ...p,
+                                    form: { ...p.form, requiredParts: [...p.form.requiredParts, { ...EMPTY_PART }] }
+                                }))}>
+                                <Plus size={14} /> Add Manual Part (Not in list)
+                            </Button>
+                        </div>
+                    )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 items-end">
+                    <div className="field">
+                        <label htmlFor={`${idPrefix}-labor`}>Estimated labor cost</label>
+                        <Input id={`${idPrefix}-labor`} type="number" min={0} step="0.01" value={mf.estimatedLaborCost}
+                            onChange={(e) => setter((p) => ({ ...p, form: { ...p.form, estimatedLaborCost: e.target.value } }))} />
+                    </div>
+                    <div className="rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-sm">
+                        Additional Parts &amp; Labor: <strong>{formatCurrency(totalEst, pkgSnap?.currency || "INR")}</strong>
+                    </div>
+                </div>
+            </>
+        );
+    };
+
     const rf = reportModal.form;
-    const hasManualService = rf.planModified && rf.addedCustomServices.some((s) => !s.catalogItemId);
-    const hasManualPart = rf.requiresParts && rf.requiredParts.some((p) => !p.catalogItemId);
-    const customServicesTotal = rf.planModified
-        ? rf.addedCustomServices.filter((s) => s.name.trim()).reduce((sum, s) => sum + (Number(s.estimatedCost) || 0), 0)
-        : 0;
-    const partsTotal = rf.requiresParts
-        ? rf.requiredParts.reduce((sum, p) => sum + ((Number(p.quantity) || 0) * (Number(p.estimatedUnitCost) || 0)), 0)
-        : 0;
-    const estTotal = (Number(rf.estimatedLaborCost) || 0) + partsTotal + customServicesTotal;
 
     return (
         <div className="grid gap-6">
@@ -469,23 +846,30 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
 
                                 {item.status === "accepted" && isInspector && b.status === "inspector_assigned" && (
                                     <div className="flex justify-end">
-                                        <Button type="button" onClick={() => setReportModal({
-                                            open: true,
-                                            offer: item,
-                                            form: {
-                                                ...EMPTY_REPORT,
-                                                selectedChecklist: [...(b.packageSnapshot.includedChecklist || [])],
-                                                modifiedPackagePrice: String(b.packageSnapshot.basePrice ?? 0)
-                                            },
-                                            saving: false
-                                        })}>
+                                        <Button type="button" onClick={() => {
+                                            const initChecklist = [...(b.packageSnapshot.includedChecklist || [])];
+                                            const initPkgPrice = computePackagePriceForSelection(initChecklist, b.packageSnapshot, b.vehicleSnapshot);
+                                            setReportModal({
+                                                open: true,
+                                                offer: item,
+                                                form: {
+                                                    ...EMPTY_REPORT,
+                                                    selectedChecklist: initChecklist,
+                                                    modifiedPackagePrice: String(initPkgPrice)
+                                                },
+                                                saving: false
+                                            });
+                                        }}>
                                             <FileText size={15} /> Submit Report &amp; Verify OTP
                                         </Button>
                                     </div>
                                 )}
 
                                 {item.status === "accepted" && !isInspector && b.status === "technician_assigned" && (
-                                    <div className="flex justify-end">
+                                    <div className="flex flex-wrap justify-end gap-2">
+                                        <Button type="button" variant="outline" onClick={() => openTechEditModal(item)}>
+                                            <Wrench size={15} /> Edit Parts &amp; Package
+                                        </Button>
                                         <Button type="button" onClick={() => setCompleteModal({ open: true, offer: item, otp: "", serviceNotes: "", saving: false })}>
                                             <Check size={15} /> Complete Service &amp; Verify OTP
                                         </Button>
@@ -504,12 +888,12 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                 size="max-w-2xl">
                 <form className="grid gap-4" onSubmit={submitReport}>
                     <div className="field">
-                        <label htmlFor="insp-otp">Customer 6-digit verification OTP</label>
+                        <label htmlFor="insp-otp">Customer 6-digit verification OTP<RequiredMark /></label>
                         <Input id="insp-otp" required inputMode="numeric" pattern="\d{6}" maxLength={6} placeholder="Enter 6-digit OTP from customer"
                             value={rf.otp} onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, otp: e.target.value } }))} />
                     </div>
                     <div className="field">
-                        <label htmlFor="insp-findings">Inspection findings</label>
+                        <label htmlFor="insp-findings">Inspection findings<RequiredMark /></label>
                         <Textarea id="insp-findings" required minLength={5} maxLength={2000}
                             placeholder="Summarize vehicle condition, brake pad wear, fluid levels, battery health, etc."
                             value={rf.findings} onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, findings: e.target.value } }))} />
@@ -521,249 +905,38 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                             onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, recommendedServices: e.target.value } }))} />
                     </div>
 
-                    <div className="grid gap-3 rounded-lg border border-[#bed6fa] bg-[#f4f8ff] p-3.5">
-                        <label className="inline-flex items-center gap-2 text-sm font-semibold">
-                            <input type="checkbox" className="accent-primary" checked={rf.planModified}
-                                onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, planModified: e.target.checked } }))} />
-                            Modify selected package plan for this customer
-                        </label>
+                    {renderPlanAndPartsFields(reportModal, setReportModal, "insp")}
 
-                        {rf.planModified && (
-                            <div className="grid gap-3">
-                                {(reportModal.offer?.booking?.packageSnapshot?.includedChecklist?.length || 0) > 0 && (
-                                    <div className="grid gap-1.5">
-                                        <span className="text-xs font-semibold text-foreground">
-                                            Package services ({reportModal.offer.booking.packageSnapshot.name}) — uncheck items not wanted
-                                        </span>
-                                        <div className="grid gap-1.5 sm:grid-cols-2">
-                                            {reportModal.offer.booking.packageSnapshot.includedChecklist.map((svcItem) => {
-                                                const checked = rf.selectedChecklist.includes(svcItem);
-                                                const matchedCatalogItem = (reportModal.offer?.booking?.packageSnapshot?.includedItems || [])
-                                                    .find((entry) => entry.name === svcItem);
-                                                return (
-                                                    <label key={svcItem} className="flex items-center justify-between gap-2 rounded border border-border bg-white px-2.5 py-1.5 text-xs">
-                                                        <span className="flex items-center gap-2">
-                                                            <input
-                                                                type="checkbox"
-                                                                className="accent-primary"
-                                                                checked={checked}
-                                                                onChange={(e) => setReportModal((p) => {
-                                                                    const nextSelected = e.target.checked
-                                                                        ? [...p.form.selectedChecklist, svcItem]
-                                                                        : p.form.selectedChecklist.filter((x) => x !== svcItem);
-                                                                    const snap = p.offer?.booking?.packageSnapshot;
-                                                                    const origPrice = Number(snap?.basePrice ?? 0);
-                                                                    const removedDeduction = (snap?.includedItems || [])
-                                                                        .filter((item) => !nextSelected.includes(item.name))
-                                                                        .reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 1), 0);
-                                                                    return {
-                                                                        ...p,
-                                                                        form: {
-                                                                            ...p.form,
-                                                                            selectedChecklist: nextSelected,
-                                                                            modifiedPackagePrice: String(Math.max(0, Number((origPrice - removedDeduction).toFixed(2))))
-                                                                        }
-                                                                    };
-                                                                })}
-                                                            />
-                                                            <span className={checked ? "" : "line-through text-muted-foreground"}>{svcItem}</span>
-                                                        </span>
-                                                        {matchedCatalogItem && (
-                                                            <span className="shrink-0 text-[11px] text-muted-foreground">
-                                                                {formatCurrency(matchedCatalogItem.unitPrice * matchedCatalogItem.quantity, reportModal.offer?.booking?.packageSnapshot?.currency || "INR")}
-                                                            </span>
-                                                        )}
-                                                    </label>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="field max-w-xs">
-                                    <label htmlFor="insp-modified-pkg-price" className="text-xs">Modified package price (for this booking)</label>
-                                    <Input
-                                        id="insp-modified-pkg-price"
-                                        type="number"
-                                        min={0}
-                                        step="0.01"
-                                        value={rf.modifiedPackagePrice}
-                                        onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, modifiedPackagePrice: e.target.value } }))}
-                                    />
-                                </div>
-
-                                <div className="grid gap-2">
-                                    <span className="text-xs font-semibold text-foreground">Add extra services (from Admin catalog or manual request)</span>
-                                    {catalogServices.length > 0 && (
-                                        <Select
-                                            aria-label="Select extra service from admin catalog"
-                                            value=""
-                                            onChange={(e) => { if (e.target.value) addCatalogServiceToReport(e.target.value); }}
-                                        >
-                                            <option value="">+ Select service from Admin catalog (auto-sets price)…</option>
-                                            {catalogServices.map((svc) => (
-                                                <option key={svc.id} value={svc.id}>
-                                                    {svc.name} — {formatCurrency(svc.unitPrice, svc.currency)}
-                                                </option>
-                                            ))}
-                                        </Select>
-                                    )}
-                                    {rf.addedCustomServices.map((svc, idx) => (
-                                        <div key={idx} className="grid gap-2 sm:grid-cols-[1.6fr_0.9fr_1.2fr_auto] items-end rounded border border-border bg-white p-2.5">
-                                            <div className="field">
-                                                <label className="text-xs">{svc.catalogItemId ? "Catalog service" : "Manual service name"}</label>
-                                                <Input value={svc.name} readOnly={Boolean(svc.catalogItemId)} placeholder="e.g. Underbody anti-rust wash"
-                                                    onChange={(e) => setReportModal((p) => {
-                                                        const next = [...p.form.addedCustomServices];
-                                                        next[idx] = { ...next[idx], name: e.target.value };
-                                                        return { ...p, form: { ...p.form, addedCustomServices: next } };
-                                                    })} />
-                                            </div>
-                                            <div className="field">
-                                                <label className="text-xs">Cost {svc.catalogItemId ? "(Auto)" : ""}</label>
-                                                <Input type="number" min={0} step="0.01" readOnly={Boolean(svc.catalogItemId)} value={svc.estimatedCost}
-                                                    onChange={(e) => setReportModal((p) => {
-                                                        const next = [...p.form.addedCustomServices];
-                                                        next[idx] = { ...next[idx], estimatedCost: e.target.value };
-                                                        return { ...p, form: { ...p.form, addedCustomServices: next } };
-                                                    })} />
-                                            </div>
-                                            <div className="field">
-                                                <label className="text-xs">Notes</label>
-                                                <Input value={svc.notes} placeholder="Optional note"
-                                                    onChange={(e) => setReportModal((p) => {
-                                                        const next = [...p.form.addedCustomServices];
-                                                        next[idx] = { ...next[idx], notes: e.target.value };
-                                                        return { ...p, form: { ...p.form, addedCustomServices: next } };
-                                                    })} />
-                                            </div>
-                                            <Button type="button" variant="outline" className="min-h-11 px-2.5 text-destructive"
-                                                onClick={() => setReportModal((p) => ({
-                                                    ...p,
-                                                    form: { ...p.form, addedCustomServices: p.form.addedCustomServices.filter((_, i) => i !== idx) }
-                                                }))}>
-                                                <Trash2 size={14} />
-                                            </Button>
-                                        </div>
-                                    ))}
-                                    {hasManualService && (
-                                        <p role="note" className="rounded border border-[#f5d293] bg-[#fff8ea] px-3 py-2 text-xs text-[#7c510a]">
-                                            If you don't know the actual price, just ask about the part or price to admin then add. Manual items are sent to Admin as a new item request.
-                                        </p>
-                                    )}
-                                    <Button type="button" variant="outline" className="justify-self-start min-h-9 px-3 text-xs bg-white"
-                                        onClick={() => setReportModal((p) => ({
-                                            ...p,
-                                            form: { ...p.form, addedCustomServices: [...p.form.addedCustomServices, { ...EMPTY_CUSTOM_SERVICE }] }
-                                        }))}>
-                                        <Plus size={14} /> Add Manual Service (Not in list)
-                                    </Button>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3.5">
-                        <label className="inline-flex items-center gap-2 text-sm font-semibold">
-                            <input type="checkbox" className="accent-primary" checked={rf.requiresParts}
-                                onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, requiresParts: e.target.checked } }))} />
-                            Parts replacement required
-                        </label>
-
-                        {rf.requiresParts && (
-                            <div className="grid gap-2.5">
-                                {catalogParts.length > 0 && (
-                                    <Select
-                                        aria-label="Select required part from admin catalog"
-                                        value=""
-                                        onChange={(e) => { if (e.target.value) addCatalogPartToReport(e.target.value); }}
-                                    >
-                                        <option value="">+ Select part from Admin catalog (auto-sets price)…</option>
-                                        {catalogParts.map((partItem) => (
-                                            <option key={partItem.id} value={partItem.id}>
-                                                {partItem.name} — {formatCurrency(partItem.unitPrice, partItem.currency)} / {partItem.unit || "unit"}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                )}
-                                {rf.requiredParts.map((part, idx) => (
-                                    <div key={idx} className="grid gap-2 sm:grid-cols-[1.6fr_0.6fr_0.9fr_1.2fr_auto] items-end rounded border border-border bg-card p-2.5">
-                                        <div className="field">
-                                            <label className="text-xs">{part.catalogItemId ? "Catalog part" : "Manual part name"}</label>
-                                            <Input required readOnly={Boolean(part.catalogItemId)} value={part.name} placeholder="Brake pad set"
-                                                onChange={(e) => setReportModal((p) => {
-                                                    const next = [...p.form.requiredParts];
-                                                    next[idx] = { ...next[idx], name: e.target.value };
-                                                    return { ...p, form: { ...p.form, requiredParts: next } };
-                                                })} />
-                                        </div>
-                                        <div className="field">
-                                            <label className="text-xs">Qty</label>
-                                            <Input type="number" min={1} max={100} required value={part.quantity}
-                                                onChange={(e) => setReportModal((p) => {
-                                                    const next = [...p.form.requiredParts];
-                                                    next[idx] = { ...next[idx], quantity: e.target.value };
-                                                    return { ...p, form: { ...p.form, requiredParts: next } };
-                                                })} />
-                                        </div>
-                                        <div className="field">
-                                            <label className="text-xs">Unit cost {part.catalogItemId ? "(Auto)" : ""}</label>
-                                            <Input type="number" min={0} step="0.01" required readOnly={Boolean(part.catalogItemId)} value={part.estimatedUnitCost}
-                                                onChange={(e) => setReportModal((p) => {
-                                                    const next = [...p.form.requiredParts];
-                                                    next[idx] = { ...next[idx], estimatedUnitCost: e.target.value };
-                                                    return { ...p, form: { ...p.form, requiredParts: next } };
-                                                })} />
-                                        </div>
-                                        <div className="field">
-                                            <label className="text-xs">Notes</label>
-                                            <Input value={part.notes} placeholder="OEM"
-                                                onChange={(e) => setReportModal((p) => {
-                                                    const next = [...p.form.requiredParts];
-                                                    next[idx] = { ...next[idx], notes: e.target.value };
-                                                    return { ...p, form: { ...p.form, requiredParts: next } };
-                                                })} />
-                                        </div>
-                                        <Button type="button" variant="outline" className="min-h-11 px-2.5 text-destructive"
-                                            disabled={rf.requiredParts.length <= 1}
-                                            onClick={() => setReportModal((p) => ({
-                                                ...p,
-                                                form: { ...p.form, requiredParts: p.form.requiredParts.filter((_, i) => i !== idx) }
-                                            }))}>
-                                            <Trash2 size={14} />
-                                        </Button>
-                                    </div>
-                                ))}
-                                {hasManualPart && (
-                                    <p role="note" className="rounded border border-[#f5d293] bg-[#fff8ea] px-3 py-2 text-xs text-[#7c510a]">
-                                        If you don't know the actual price, just ask about the part or price to admin then add. Manual parts are sent to Admin as a new item request.
-                                    </p>
-                                )}
-                                <Button type="button" variant="outline" className="justify-self-start min-h-9 px-3 text-xs"
-                                    onClick={() => setReportModal((p) => ({
-                                        ...p,
-                                        form: { ...p.form, requiredParts: [...p.form.requiredParts, { ...EMPTY_PART }] }
-                                    }))}>
-                                    <Plus size={14} /> Add Manual Part (Not in list)
-                                </Button>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2 items-end">
-                        <div className="field">
-                            <label htmlFor="insp-labor">Estimated labor cost</label>
-                            <Input id="insp-labor" type="number" min={0} step="0.01" value={rf.estimatedLaborCost}
-                                onChange={(e) => setReportModal((p) => ({ ...p, form: { ...p.form, estimatedLaborCost: e.target.value } }))} />
-                        </div>
-                        <div className="rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-sm">
-                            Estimated Total: <strong>{formatCurrency(estTotal, reportModal.offer?.booking?.packageSnapshot?.currency || "INR")}</strong>
-                        </div>
+                    <div className="rounded-lg border border-border bg-muted/25 p-3.5">
+                        <TechnicianPicker
+                            id="insp-preferred-tech"
+                            label="Assign technician for repair (sent after customer approval)"
+                            technicians={technicians}
+                            value={rf.preferredTechnicianId}
+                            onChange={(techId) => setReportModal((p) => ({ ...p, form: { ...p.form, preferredTechnicianId: techId } }))}
+                        />
+                        <p className="mt-1.5 text-xs text-muted-foreground">
+                            Choose a technician based on their photo, skills, and active cases. Once the customer approves the quotation, the request goes to your chosen technician (Admin can also change if needed).
+                        </p>
                     </div>
 
                     <div className="flex justify-end gap-2">
                         <Button type="button" variant="outline" onClick={() => setReportModal((p) => ({ ...p, open: false }))}>Cancel</Button>
                         <Button type="submit" disabled={reportModal.saving}>{reportModal.saving ? "Verifying & Submitting…" : "Verify OTP & Submit Report"}</Button>
+                    </div>
+                </form>
+            </Modal>
+
+            {/* Technician Edit Parts & Package Modal (no customer approval required) */}
+            <Modal open={techEditModal.open} onOpenChange={(open) => setTechEditModal((p) => ({ ...p, open }))}
+                title="Edit Parts & Package"
+                description="Customer is on-site with you — add or update parts, extra services, or package checklist items directly without sending back for customer approval."
+                size="max-w-2xl">
+                <form className="grid gap-4" onSubmit={submitTechItemsUpdate}>
+                    {renderPlanAndPartsFields(techEditModal, setTechEditModal, "tech-edit")}
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setTechEditModal((p) => ({ ...p, open: false }))}>Cancel</Button>
+                        <Button type="submit" disabled={techEditModal.saving}>{techEditModal.saving ? "Saving…" : "Save Parts & Package"}</Button>
                     </div>
                 </form>
             </Modal>
@@ -775,7 +948,7 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                 size="max-w-md">
                 <form className="grid gap-4" onSubmit={submitComplete}>
                     <div className="field">
-                        <label htmlFor="tech-otp">Customer 6-digit completion OTP</label>
+                        <label htmlFor="tech-otp">Customer 6-digit completion OTP<RequiredMark /></label>
                         <Input id="tech-otp" required inputMode="numeric" pattern="\d{6}" maxLength={6} placeholder="Enter 6-digit OTP"
                             value={completeModal.otp} onChange={(e) => setCompleteModal((p) => ({ ...p, otp: e.target.value }))} />
                     </div>

@@ -6,6 +6,8 @@ import path from "node:path";
 import User from "../models/User.js";
 import { ServicePackage } from "../models/ServicePackage.js";
 import { StaffProfile } from "../models/StaffProfile.js";
+import { VehicleMake } from "../models/VehicleMake.js";
+import { VehicleModel } from "../models/VehicleModel.js";
 import { strongPassword } from "../validators/auth.js";
 import { initializeAdmin, seedRole } from "../scripts/seedAccounts.js";
 import { inspectionSchedule } from "../utills/bookingSchedule.js";
@@ -58,7 +60,7 @@ test("strongPassword enforces minimum length 5 (rejects <5, accepts >=5)", () =>
 });
 
 test("pending assignments show offered staff to admin and inspector can modify a single booking's package plan", { timeout: 120_000 }, async (suite) => {
-    const tempUploads = await fs.mkdtemp(path.join(os.tmpdir(), "carcare-customplan-uploads-"));
+    const tempUploads = await fs.mkdtemp(path.join(os.tmpdir(), "carsarthi-customplan-uploads-"));
     suite.after(() => fs.rm(tempUploads, { recursive: true, force: true }));
 
     const closeDatabase = await openAuthDatabase();
@@ -67,13 +69,13 @@ test("pending assignments show offered staff to admin and inspector can modify a
     suite.after(api.close);
 
     const shortPwd = "Pass5";
-    assert.equal(await initializeAdmin({ name: "Plan Admin", email: "plan-admin@carcare.test", password: shortPwd }), true);
-    assert.equal(await seedRole({ name: "Plan Customer", email: "plan-cust@carcare.test", password: shortPwd }, "customer"), true);
-    assert.equal(await seedRole({ name: "Plan Inspector", email: "plan-insp@carcare.test", password: shortPwd }, "inspector"), true);
-    assert.equal(await seedRole({ name: "Plan Technician", email: "plan-tech@carcare.test", password: shortPwd }, "technician"), true);
+    assert.equal(await initializeAdmin({ name: "Plan Admin", email: "plan-admin@carsarthi.test", password: shortPwd }), true);
+    assert.equal(await seedRole({ name: "Plan Customer", email: "plan-cust@carsarthi.test", password: shortPwd }, "customer"), true);
+    assert.equal(await seedRole({ name: "Plan Inspector", email: "plan-insp@carsarthi.test", password: shortPwd }, "inspector"), true);
+    assert.equal(await seedRole({ name: "Plan Technician", email: "plan-tech@carsarthi.test", password: shortPwd }, "technician"), true);
 
-    const inspUser = await User.findOne({ email: "plan-insp@carcare.test" }).lean();
-    const techUser = await User.findOne({ email: "plan-tech@carcare.test" }).lean();
+    const inspUser = await User.findOne({ email: "plan-insp@carsarthi.test" }).lean();
+    const techUser = await User.findOne({ email: "plan-tech@carsarthi.test" }).lean();
     await StaffProfile.create([
         {
             userId: inspUser._id,
@@ -81,7 +83,7 @@ test("pending assignments show offered staff to admin and inspector can modify a
             employeeId: "CC-INS-8801",
             yearsOfExperience: 4,
             skills: ["Diagnostics"],
-            supportedVehicleCategories: ["sedan"],
+            supportedVehicleCategories: ["hatchback", "sedan", "suv"],
             serviceAreas: ["Mumbai"],
             employmentStatus: "active",
             availabilityStatus: "available",
@@ -93,7 +95,7 @@ test("pending assignments show offered staff to admin and inspector can modify a
             employeeId: "CC-TEC-8802",
             yearsOfExperience: 6,
             skills: ["Service"],
-            supportedVehicleCategories: ["sedan"],
+            supportedVehicleCategories: ["hatchback", "sedan", "suv"],
             serviceAreas: ["Mumbai"],
             employmentStatus: "active",
             availabilityStatus: "available",
@@ -107,10 +109,10 @@ test("pending assignments show offered staff to admin and inspector can modify a
     const tech = createBrowser(api, authTestEnv.CLIENT_URL);
 
     // 5-char password login works end-to-end
-    assert.equal((await admin.post("/auth/login", { email: "plan-admin@carcare.test", password: shortPwd })).status, 200);
-    assert.equal((await customer.post("/auth/login", { email: "plan-cust@carcare.test", password: shortPwd })).status, 200);
-    assert.equal((await inspector.post("/auth/login", { email: "plan-insp@carcare.test", password: shortPwd })).status, 200);
-    assert.equal((await tech.post("/auth/login", { email: "plan-tech@carcare.test", password: shortPwd })).status, 200);
+    assert.equal((await admin.post("/auth/login", { email: "plan-admin@carsarthi.test", password: shortPwd })).status, 200);
+    assert.equal((await customer.post("/auth/login", { email: "plan-cust@carsarthi.test", password: shortPwd })).status, 200);
+    assert.equal((await inspector.post("/auth/login", { email: "plan-insp@carsarthi.test", password: shortPwd })).status, 200);
+    assert.equal((await tech.post("/auth/login", { email: "plan-tech@carsarthi.test", password: shortPwd })).status, 200);
 
     const cat = await admin.post("/admin/categories", { name: "Standard Care", displayOrder: 1, isActive: true });
     const pkg = await admin.post("/admin/packages", {
@@ -221,7 +223,7 @@ test("pending assignments show offered staff to admin and inspector can modify a
 
     const otpReq = await customer.post("/auth/change-password/request-otp", {});
     assert.equal(otpReq.status, 200);
-    const otpEmail = api.messages.filter((m) => m.recipient === "plan-cust@carcare.test" && m.subject === "Verify your email address").at(-1);
+    const otpEmail = api.messages.filter((m) => m.recipient === "plan-cust@carsarthi.test" && m.subject === "Verify your email address").at(-1);
     const pwdOtp = otpEmail.textContent.match(/Verification code: (\d{6})/)[1];
 
     const wrongConfirm = await customer.post("/auth/change-password/confirm", {
@@ -240,31 +242,59 @@ test("pending assignments show offered staff to admin and inspector can modify a
     // Current session stays authenticated while new password logs in cleanly
     assert.equal((await customer.get("/auth/me")).status, 200);
     const secondBrowser = createBrowser(api, authTestEnv.CLIENT_URL);
-    assert.equal((await secondBrowser.post("/auth/login", { email: "plan-cust@carcare.test", password: "New5!" })).status, 200);
+    assert.equal((await secondBrowser.post("/auth/login", { email: "plan-cust@carsarthi.test", password: "New5!" })).status, 200);
 
-    // Parts & Services Catalog + Package Item Breakdown + Inspector Catalog Auto-Pricing + New Item Requests
+    // Car-wise Parts & Services Catalog + Package Bundle + Package-only Discount + Inspector Car-Wise Auto-Pricing
+    const makeDoc = await VehicleMake.create({ name: "Hyundai", slug: "hyundai-plan-test", isActive: true });
+    const cretaDoc = await VehicleModel.create({
+        makeId: makeDoc._id,
+        name: "Creta",
+        slug: "creta-plan-test",
+        vehicleCategory: "suv",
+        fuelTypes: ["petrol"],
+        isActive: true
+    });
+    const swiftMake = await VehicleMake.create({ name: "Suzuki", slug: "suzuki-plan-test", isActive: true });
+    const swiftDoc = await VehicleModel.create({
+        makeId: swiftMake._id,
+        name: "Swift",
+        slug: "swift-plan-test",
+        vehicleCategory: "hatchback",
+        fuelTypes: ["petrol"],
+        isActive: true
+    });
+
     const oilPart = await admin.post("/admin/parts", {
         name: "Synthetic Oil 5W-30",
         itemType: "part",
-        unitPrice: 2400,
+        unitPrice: 2000,
+        vehiclePrices: [
+            { modelId: String(swiftDoc._id), unitPrice: 1800 },
+            { modelId: String(cretaDoc._id), unitPrice: 3200 }
+        ],
         unit: "pack"
     });
     assert.equal(oilPart.status, 201);
     const laborSvc = await admin.post("/admin/parts", {
         name: "Engine Flush Service",
         itemType: "service",
-        unitPrice: 600,
+        unitPrice: 500,
+        vehiclePrices: [
+            { modelId: String(swiftDoc._id), unitPrice: 600 },
+            { modelId: String(cretaDoc._id), unitPrice: 800 }
+        ],
         unit: "service"
     });
     assert.equal(laborSvc.status, 201);
 
-    // Admin creates a package from selected catalog items (sum 3000) and lowers package price to 2750 without mutating catalog item prices
+    // Admin selects included parts & services WITHOUT entering a fixed package price, and gives a 10% package discount
     const bundledPkg = await admin.post("/admin/packages", {
         name: "Catalog Bundled Care",
         categoryId: cat.body.category.id,
-        description: "Bundled oil pack and flush service priced below sum of individual catalog prices.",
-        vehicleCategories: ["sedan"],
-        basePrice: 2750,
+        description: "Bundled oil pack and flush service priced automatically per selected car.",
+        vehicleCategories: ["hatchback", "sedan", "suv"],
+        discountType: "percent",
+        discountValue: 10,
         currency: "INR",
         estimatedDurationMinutes: 75,
         includedItems: [
@@ -274,14 +304,25 @@ test("pending assignments show offered staff to admin and inspector can modify a
         isActive: true
     });
     assert.equal(bundledPkg.status, 201);
-    assert.equal(bundledPkg.body.servicePackage.calculatedItemsTotal, 3000);
-    assert.equal(bundledPkg.body.servicePackage.basePrice, 2750);
-    assert.equal((await admin.get("/admin/parts")).body.items.find((i) => i.id === oilPart.body.item.id).unitPrice, 2400);
+    assert.equal(bundledPkg.body.servicePackage.basePrice, 0);
+    assert.equal(bundledPkg.body.servicePackage.discountValue, 10);
 
-    // Inspector lists active catalog items
+    // Customer adds Swift (hatchback) -> Swift price = (1800 + 600) - 10% = 2160
+    const swiftVeh = await secondBrowser.post("/customer/vehicles", {
+        makeId: String(swiftMake._id),
+        modelId: String(swiftDoc._id),
+        vehicleCategory: "hatchback",
+        fuelType: "petrol",
+        registrationNumber: "MH02SW1111"
+    });
+    assert.equal(swiftVeh.status, 201);
+
+    // Inspector lists active catalog items with car-wise prices
     const inspCatalog = await inspector.get("/inspector/catalog-items");
     assert.equal(inspCatalog.status, 200);
-    assert.ok(inspCatalog.body.items.some((i) => i.id === oilPart.body.item.id && i.unitPrice === 2400));
+    const catalogOil = inspCatalog.body.items.find((i) => i.id === oilPart.body.item.id);
+    assert.ok(catalogOil);
+    assert.equal(catalogOil.vehiclePrices.length, 2);
 
     // Pending New Item Request was created from earlier manual service ("Throttle Body Cleaning")
     const reqListBefore = await admin.get("/admin/parts/requests?status=pending");
@@ -289,26 +330,25 @@ test("pending assignments show offered staff to admin and inspector can modify a
     const manualReq = reqListBefore.body.items.find((r) => r.name === "Throttle Body Cleaning");
     assert.ok(manualReq);
 
-    // New booking uses bundled package; inspector picks catalog part (price auto-set from catalog regardless of tampered client price) + manual part request
+    // Booking uses Swift -> resolved package price is 2160 (2400 - 10% discount)
     const secondBooking = await secondBrowser.post("/customer/bookings", {
-        vehicleId: veh.body.vehicle.id,
+        vehicleId: swiftVeh.body.vehicle.id,
         packageId: bundledPkg.body.servicePackage.id,
         location: { label: "Office", formattedAddress: "Military Rd, Mumbai", lat: 19.1175, lng: 72.8837 },
         scheduledDate: futureDate(2),
         timeSlot: "12:00-15:00"
     });
     assert.equal(secondBooking.status, 201);
+    assert.equal(secondBooking.body.booking.packageSnapshot.basePrice, 2160);
+    assert.equal(secondBooking.body.booking.packageSnapshot.discountAmount, 240);
+
     const offer2Id = (await inspector.get("/inspector/assignments")).body.incoming[0].id;
     assert.equal((await inspector.post(`/inspector/assignments/${offer2Id}/accept`, {})).status, 200);
     const otp2 = (await secondBrowser.get("/customer/bookings")).body.items[0].inspectionOtp;
     const report2 = await inspector.post(`/inspector/assignments/${offer2Id}/report`, {
         otp: otp2,
-        findings: "Checked bundled items and added catalog oil + manual cabin sensor.",
-        planModified: true,
-        modifiedPackagePrice: 2150,
-        retainedChecklistItems: ["Synthetic Oil 5W-30"],
-        removedChecklistItems: ["Engine Flush Service"],
-        addedCustomServices: [],
+        findings: "Added extra catalog oil for Swift + manual O2 sensor.",
+        planModified: false,
         requiresParts: true,
         requiredParts: [
             { catalogItemId: oilPart.body.item.id, name: "Synthetic Oil 5W-30", quantity: 1, estimatedUnitCost: 1 },
@@ -318,15 +358,26 @@ test("pending assignments show offered staff to admin and inspector can modify a
     });
     assert.equal(report2.status, 200);
 
-    // Authoritative catalog price (2400) was enforced instead of client tampered 1
+    // Authoritative Swift catalog price (1800) was enforced, NOT 3200 (Creta) or 2000 (default) or tampered 1
     const booking2Detail = (await secondBrowser.get("/customer/bookings")).body.items[0];
-    assert.equal(booking2Detail.inspectionReport.requiredParts[0].estimatedUnitCost, 2400);
+    assert.equal(booking2Detail.inspectionReport.requiredParts[0].estimatedUnitCost, 1800);
     assert.equal(booking2Detail.inspectionReport.requiredParts[1].name, "O2 Exhaust Sensor");
+    assert.equal((await secondBrowser.post(`/customer/bookings/${booking2Detail.id}/approve-quotation`, {})).status, 200);
+    const tech2Offer = (await tech.get("/technician/assignments")).body.incoming[0].id;
+    assert.equal((await tech.post(`/technician/assignments/${tech2Offer}/accept`, {})).status, 200);
+    const techOtp2 = (await secondBrowser.get("/customer/bookings")).body.items[0].serviceOtp;
+    const complete2 = await tech.post(`/technician/assignments/${tech2Offer}/complete`, { otp: techOtp2 });
+    assert.equal(complete2.status, 200);
+    // Package received 10% discount (2160), while additional parts (1800 + 1850 = 3650) received NO discount
+    assert.equal(complete2.body.invoice.packageAmount, 2160);
+    assert.equal(complete2.body.invoice.partsAmount, 3650);
+    assert.equal(complete2.body.invoice.totalAmount, 2160 + 3650 + 250);
 
-    // Admin reviews, edits price (1850 -> 1950), and accepts manual part request into catalog
+    // Admin reviews, edits price (1850 -> 1950), and accepts manual part request into catalog (auto-saves Swift price!)
     const reqListAfter = await admin.get("/admin/parts/requests?status=pending");
     const sensorReq = reqListAfter.body.items.find((r) => r.name === "O2 Exhaust Sensor");
     assert.ok(sensorReq);
+    assert.equal(sensorReq.vehicleModelName, "Swift");
     const acceptedSensor = await admin.post(`/admin/parts/requests/${sensorReq.id}/accept`, {
         name: "O2 Exhaust Sensor",
         itemType: "part",
@@ -336,13 +387,14 @@ test("pending assignments show offered staff to admin and inspector can modify a
     });
     assert.equal(acceptedSensor.status, 200);
     assert.equal(acceptedSensor.body.item.unitPrice, 1950);
+    assert.equal(acceptedSensor.body.item.vehiclePrices[0].unitPrice, 1950);
 
     const inspCatalogAfter = await inspector.get("/inspector/catalog-items");
     assert.ok(inspCatalogAfter.body.items.some((i) => i.name === "O2 Exhaust Sensor" && i.unitPrice === 1950));
 
     // Customer cancelling AFTER inspector accepts clears the inspector's active Assigned queue immediately
     const thirdBooking = await secondBrowser.post("/customer/bookings", {
-        vehicleId: veh.body.vehicle.id,
+        vehicleId: swiftVeh.body.vehicle.id,
         packageId: bundledPkg.body.servicePackage.id,
         location: { label: "Office", formattedAddress: "Military Rd, Mumbai", lat: 19.1175, lng: 72.8837 },
         scheduledDate: futureDate(3),
@@ -359,4 +411,200 @@ test("pending assignments show offered staff to admin and inspector can modify a
     assert.equal(cancelRes.status, 200);
     const inspAssignAfterCancel = await inspector.get("/inspector/assignments");
     assert.equal(inspAssignAfterCancel.body.assigned.length, 0);
+
+    // Inspector assignments dynamically hydrate exact car-specific prices (Creta 3200 + 800 = 4000, -10% = 3600) instead of basic/default (2000+500)
+    const cretaVeh = await secondBrowser.post("/customer/vehicles", {
+        makeId: String(makeDoc._id),
+        modelId: String(cretaDoc._id),
+        vehicleCategory: "suv",
+        fuelType: "petrol",
+        registrationNumber: "MH02CR7777"
+    });
+    assert.equal(cretaVeh.status, 201);
+    const cretaBooking = await secondBrowser.post("/customer/bookings", {
+        vehicleId: cretaVeh.body.vehicle.id,
+        packageId: bundledPkg.body.servicePackage.id,
+        location: { label: "Office", formattedAddress: "Military Rd, Mumbai", lat: 19.1175, lng: 72.8837 },
+        scheduledDate: futureDate(4),
+        timeSlot: "09:00-12:00"
+    });
+    assert.equal(cretaBooking.status, 201);
+    const cretaOffer = (await inspector.get("/inspector/assignments")).body.incoming[0];
+    assert.equal(cretaOffer.booking.packageSnapshot.basePrice, 3600);
+    assert.equal(cretaOffer.booking.packageSnapshot.includedItems[0].unitPrice, 3200);
+    assert.equal(cretaOffer.booking.packageSnapshot.includedItems[1].unitPrice, 800);
+
+    // Inspector picks a specific technician from GET /inspector/technicians -> Customer approves -> Offer routes directly to chosen technician -> Rejects -> Admin reassigns
+    assert.equal(await seedRole({ name: "Second Technician", email: "plan-tech2@carsarthi.test", password: shortPwd }, "technician"), true);
+    const tech2User = await User.findOne({ email: "plan-tech2@carsarthi.test" }).lean();
+    await StaffProfile.create({
+        userId: tech2User._id,
+        role: "technician",
+        employeeId: "CC-TEC-8803",
+        yearsOfExperience: 7,
+        skills: ["Suspension", "Clutch Service"],
+        supportedVehicleCategories: ["hatchback", "sedan", "suv"],
+        serviceAreas: ["Mumbai"],
+        employmentStatus: "active",
+        availabilityStatus: "available",
+        lastKnownLocation: { label: "Powai", lat: 19.12, lng: 72.90, updatedAt: new Date() }
+    });
+    const tech2Browser = createBrowser(api, authTestEnv.CLIENT_URL);
+    assert.equal((await tech2Browser.post("/auth/login", { email: "plan-tech2@carsarthi.test", password: shortPwd })).status, 200);
+
+    const inspTechList = await inspector.get("/inspector/technicians");
+    assert.equal(inspTechList.status, 200);
+    assert.ok(inspTechList.body.items.some((t) => t.employeeId === "CC-TEC-8803" && t.skills.includes("Suspension")));
+
+    assert.equal((await inspector.post(`/inspector/assignments/${cretaOffer.id}/accept`, {})).status, 200);
+    const cretaOtp = (await secondBrowser.get("/customer/bookings")).body.items[0].inspectionOtp;
+    const cretaReport = await inspector.post(`/inspector/assignments/${cretaOffer.id}/report`, {
+        otp: cretaOtp,
+        findings: "Suspension check done, assigning Second Technician.",
+        planModified: false,
+        requiresParts: false,
+        estimatedLaborCost: 300,
+        preferredTechnicianId: String(tech2User._id)
+    });
+    assert.equal(cretaReport.status, 200);
+
+    // Admin sees inspector's selected technician even BEFORE customer approves
+    const adminPreApproval = await admin.get(`/admin/service-requests?q=${cretaBooking.body.booking.bookingReference}`);
+    assert.equal(adminPreApproval.body.items[0].preferredTechnician.employeeId, "CC-TEC-8803");
+    assert.equal(adminPreApproval.body.items[0].technicianSelectionSource, "inspector");
+
+    // Customer approves -> request goes directly to Second Technician
+    const cretaApprove = await secondBrowser.post(`/customer/bookings/${cretaBooking.body.booking.id}/approve-quotation`, {});
+    assert.equal(cretaApprove.status, 200);
+    assert.match(cretaApprove.body.message, /selected technician \(Second Technician\)/i);
+
+    const tech2Incoming = (await tech2Browser.get("/technician/assignments")).body.incoming;
+    assert.equal(tech2Incoming.length, 1);
+
+    // Second Technician rejects -> Admin changes technician to Plan Technician
+    assert.equal((await tech2Browser.post(`/technician/assignments/${tech2Incoming[0].id}/reject`, { reason: "Overloaded today" })).status, 200);
+    const adminTechOptions = await admin.get("/admin/technicians/options");
+    assert.equal(adminTechOptions.status, 200);
+    assert.ok(adminTechOptions.body.items.length >= 2);
+
+    const reassignRes = await admin.post(`/admin/service-requests/${cretaBooking.body.booking.id}/assign-technician`, {
+        technicianId: String(techUser._id)
+    });
+    assert.equal(reassignRes.status, 200);
+
+    const adminAfterReassign = await admin.get(`/admin/service-requests?q=${cretaBooking.body.booking.bookingReference}`);
+    assert.equal(adminAfterReassign.body.items[0].technicianSelectionSource, "admin");
+    assert.equal(adminAfterReassign.body.items[0].pendingTechnician.employeeId, "CC-TEC-8802");
+    assert.ok(adminAfterReassign.body.items[0].offerHistory.some((o) => o.staffEmployeeId === "CC-TEC-8803" && o.status === "rejected"));
+
+    // Technician accepts and updates parts & package during active repair WITHOUT customer re-approval
+    const techOffersRes = await tech.get("/technician/assignments");
+    assert.equal(techOffersRes.status, 200);
+    const finalTechOffer = techOffersRes.body.incoming.find((o) => o.booking.id === cretaBooking.body.booking.id);
+    assert.ok(finalTechOffer);
+
+    const techAcceptFinal = await tech.post(`/technician/assignments/${finalTechOffer.id}/accept`, {});
+    assert.equal(techAcceptFinal.status, 200);
+    assert.equal(techAcceptFinal.body.bookingReference, cretaBooking.body.booking.bookingReference);
+
+    // Technician can read catalog items with car-specific pricing
+    const techCatalogRes = await tech.get("/technician/catalog-items");
+    assert.equal(techCatalogRes.status, 200);
+    assert.ok(techCatalogRes.body.items.some((i) => i.id === oilPart.body.item.id && i.vehiclePrices.length >= 2));
+
+    // Technician modifies package, adds a catalog service (spoofed price overridden by Creta price 800), adds manual part -> no customer approval hold
+    const techPatchRes = await tech.patch(`/technician/assignments/${finalTechOffer.id}/items`, {
+        planModified: true,
+        retainedChecklistItems: ["Synthetic Oil 5W-30"],
+        removedChecklistItems: ["Engine Flush Service"],
+        modifiedPackagePrice: 2880,
+        addedCustomServices: [
+            { catalogItemId: laborSvc.body.item.id, name: "Engine Flush Service", estimatedCost: 1 }
+        ],
+        requiresParts: true,
+        requiredParts: [
+            { catalogItemId: oilPart.body.item.id, name: "Synthetic Oil 5W-30", quantity: 1, estimatedUnitCost: 1 },
+            { name: "Glow Plug Relay", quantity: 1, estimatedUnitCost: 950, isManualNewItem: true }
+        ],
+        estimatedLaborCost: 400
+    });
+    assert.equal(techPatchRes.status, 200);
+    assert.equal(techPatchRes.body.inspectionReport.addedCustomServices[0].estimatedCost, 800);
+    assert.equal(techPatchRes.body.inspectionReport.requiredParts[0].estimatedUnitCost, 3200);
+
+    // Status stays technician_assigned on customer side (never bounces back to awaiting_customer_approval)
+    const custAfterTechEdit = await secondBrowser.get("/customer/bookings");
+    const cretaLive = custAfterTechEdit.body.items.find((b) => b.id === cretaBooking.body.booking.id);
+    assert.equal(cretaLive.status, "technician_assigned");
+    assert.ok(cretaLive.serviceOtp);
+
+    // Manual part from technician is queued as New Item Request for Admin
+    const pendingReqsAfterTech = await admin.get("/admin/parts/requests?status=pending");
+    assert.equal(pendingReqsAfterTech.status, 200);
+    assert.ok(pendingReqsAfterTech.body.items.some((r) =>
+        r.name === "Glow Plug Relay" &&
+        r.suggestedPrice === 950 &&
+        r.requestedByName === techUser.name
+    ));
+
+    // Technician completes with OTP and updated items flow straight into the invoice
+    const finalCompleteRes = await tech.post(`/technician/assignments/${finalTechOffer.id}/complete`, {
+        otp: cretaLive.serviceOtp,
+        serviceNotes: "Replaced oil, engine flush, and glow plug relay on site."
+    });
+    assert.equal(finalCompleteRes.status, 200);
+    assert.equal(finalCompleteRes.body.invoice.packageAmount, 2880);
+    assert.equal(finalCompleteRes.body.invoice.customServicesAmount, 800);
+    assert.equal(finalCompleteRes.body.invoice.partsAmount, 4150);
+    assert.equal(finalCompleteRes.body.invoice.laborAmount, 400);
+    assert.equal(finalCompleteRes.body.invoice.totalAmount, 8230);
+
+    // Inspector declines one new offer so Admin dashboard tracks both accepted and rejected booking counts
+    const rejectableBooking = await secondBrowser.post("/customer/bookings", {
+        vehicleId: cretaVeh.body.vehicle.id,
+        packageId: bundledPkg.body.servicePackage.id,
+        location: { label: "Office", formattedAddress: "Military Rd, Mumbai", lat: 19.1175, lng: 72.8837 },
+        scheduledDate: futureDate(5),
+        timeSlot: "09:00-12:00"
+    });
+    assert.equal(rejectableBooking.status, 201);
+    const inspPendingBeforeReject = await inspector.get("/inspector/assignments");
+    const offerToReject = inspPendingBeforeReject.body.incoming.find((o) => o.booking.id === rejectableBooking.body.booking.id);
+    assert.ok(offerToReject);
+    const rejectOfferRes = await inspector.post(`/inspector/assignments/${offerToReject.id}/reject`, {
+        reason: "Schedule conflict"
+    });
+    assert.equal(rejectOfferRes.status, 200);
+
+    const adminDash = await admin.get("/admin/dashboard");
+    assert.equal(adminDash.status, 200);
+    assert.ok(Array.isArray(adminDash.body.inspectorPerformance));
+    const perfRow = adminDash.body.inspectorPerformance.find((p) => p.employeeId === "CC-INS-8801");
+    assert.ok(perfRow);
+    assert.equal(perfRow.acceptedCount, 3);
+    assert.equal(perfRow.rejectedCount, 1);
+    assert.equal(perfRow.completedCount, 3);
+
+    const staffListRes = await admin.get("/admin/staff/inspector");
+    assert.equal(staffListRes.status, 200);
+    const listedInsp = staffListRes.body.items.find((i) => i.employeeId === "CC-INS-8801");
+    assert.ok(listedInsp);
+    assert.equal(listedInsp.performance.acceptedCount, 3);
+    assert.equal(listedInsp.performance.rejectedCount, 1);
+    assert.ok(staffListRes.body.performanceSummary.acceptedCount >= 3);
+    assert.ok(staffListRes.body.performanceSummary.rejectedCount >= 1);
+
+    // Admin dashboard day/date/week/month filtering works cleanly
+    const dashToday = await admin.get("/admin/dashboard?period=today");
+    assert.equal(dashToday.status, 200);
+    assert.equal(dashToday.body.filter.period, "today");
+    assert.ok(dashToday.body.metrics.bookings.total >= 1);
+    assert.ok(dashToday.body.metrics.invoices.totalRevenue > 0);
+
+    const dashPastDate = await admin.get("/admin/dashboard?period=date&date=2020-01-01");
+    assert.equal(dashPastDate.status, 200);
+    assert.equal(dashPastDate.body.filter.period, "date");
+    assert.equal(dashPastDate.body.metrics.bookings.total, 0);
+    assert.equal(dashPastDate.body.metrics.invoices.total, 0);
+    assert.equal(dashPastDate.body.metrics.invoices.totalRevenue, 0);
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2, CarFront, Check, Plus, Sparkles, Upload, X } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
-import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, Select, Textarea } from "@/components/ui/primitives";
+import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, Modal, RequiredMark, Select, Textarea } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { formatDate, VEHICLE_CATEGORY_OPTIONS } from "./constants";
 
@@ -376,7 +376,7 @@ export function AdminVehiclesPage() {
                 title={makeModal.id ? "Edit Car Company" : "Add Car Company"} size="max-w-md">
                 <form className="grid gap-4" onSubmit={saveMake}>
                     <div className="field">
-                        <label htmlFor="make-name">Company name</label>
+                        <label htmlFor="make-name">Company name<RequiredMark /></label>
                         <Input id="make-name" required maxLength={80} placeholder="e.g. Maruti Suzuki" value={makeModal.data.name}
                             onChange={(e) => setMakeModal((p) => ({ ...p, data: { ...p.data, name: e.target.value } }))} />
                     </div>
@@ -415,20 +415,20 @@ export function AdminVehiclesPage() {
                 <form className="grid gap-4" onSubmit={saveModel}>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
-                            <label htmlFor="model-make">Car company</label>
+                            <label htmlFor="model-make">Car company<RequiredMark /></label>
                             <Select id="model-make" required value={modelModal.data.makeId}
                                 onChange={(e) => setModelModal((p) => ({ ...p, data: { ...p.data, makeId: e.target.value } }))}>
                                 {makes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                             </Select>
                         </div>
                         <div className="field">
-                            <label htmlFor="model-name">Car model name</label>
+                            <label htmlFor="model-name">Car model name<RequiredMark /></label>
                             <Input id="model-name" required maxLength={80} placeholder="e.g. Swift" value={modelModal.data.name}
                                 onChange={(e) => setModelModal((p) => ({ ...p, data: { ...p.data, name: e.target.value } }))} />
                         </div>
                     </div>
                     <div className="field">
-                        <label htmlFor="model-cat">Vehicle category</label>
+                        <label htmlFor="model-cat">Vehicle category<RequiredMark /></label>
                         <Select id="model-cat" value={modelModal.data.vehicleCategory}
                             onChange={(e) => setModelModal((p) => ({ ...p, data: { ...p.data, vehicleCategory: e.target.value } }))}>
                             {VEHICLE_CATEGORY_OPTIONS.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
@@ -484,7 +484,7 @@ export function AdminVehiclesPage() {
                     {!acceptModal.makeId && (
                         <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-3">
                             <div className="field">
-                                <label htmlFor="acc-make-name">New company name</label>
+                                <label htmlFor="acc-make-name">New company name<RequiredMark /></label>
                                 <Input id="acc-make-name" required value={acceptModal.makeName}
                                     onChange={(e) => setAcceptModal((p) => ({ ...p, makeName: e.target.value }))} />
                             </div>
@@ -500,7 +500,7 @@ export function AdminVehiclesPage() {
                     )}
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
-                            <label htmlFor="acc-model-name">Car model name</label>
+                            <label htmlFor="acc-model-name">Car model name<RequiredMark /></label>
                             <Input id="acc-model-name" required value={acceptModal.modelName}
                                 onChange={(e) => setAcceptModal((p) => ({ ...p, modelName: e.target.value }))} />
                         </div>

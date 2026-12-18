@@ -20,28 +20,28 @@ test("getAuthConfig exposes cloudinary configuration only when required credenti
         CLOUDINARY_CLOUD_NAME: "dj4tc4ih1",
         CLOUDINARY_API_KEY: "516638181163164",
         CLOUDINARY_API_SECRET: "sample-secret",
-        CLOUDINARY_FOLDER: "carcare"
+        CLOUDINARY_FOLDER: "carsarthi"
     });
     assert.deepEqual(withCloud.cloudinary, {
         cloudName: "dj4tc4ih1",
         apiKey: "516638181163164",
         apiSecret: "sample-secret",
-        folder: "carcare"
+        folder: "carsarthi"
     });
     assert.equal(isCloudinaryConfigured(withCloud.cloudinary), true);
 });
 
 test("extractCloudinaryPublicId parses versioned, transformed, and nested folder URLs safely", () => {
     assert.equal(
-        extractCloudinaryPublicId("https://res.cloudinary.com/dj4tc4ih1/image/upload/v1796840000/carcare/models/city-img.png", "dj4tc4ih1"),
-        "carcare/models/city-img"
+        extractCloudinaryPublicId("https://res.cloudinary.com/dj4tc4ih1/image/upload/v1796840000/carsarthi/models/city-img.png", "dj4tc4ih1"),
+        "carsarthi/models/city-img"
     );
     assert.equal(
-        extractCloudinaryPublicId("https://res.cloudinary.com/dj4tc4ih1/image/upload/f_jpg,q_auto/carcare/makes/honda-logo.webp", "dj4tc4ih1"),
-        "carcare/makes/honda-logo"
+        extractCloudinaryPublicId("https://res.cloudinary.com/dj4tc4ih1/image/upload/f_jpg,q_auto/carsarthi/makes/honda-logo.webp", "dj4tc4ih1"),
+        "carsarthi/makes/honda-logo"
     );
     assert.equal(
-        extractCloudinaryPublicId("https://res.cloudinary.com/othercloud/image/upload/v1/carcare/models/a.png", "dj4tc4ih1"),
+        extractCloudinaryPublicId("https://res.cloudinary.com/othercloud/image/upload/v1/carsarthi/models/a.png", "dj4tc4ih1"),
         ""
     );
     assert.equal(extractCloudinaryPublicId("/api/uploads/models/abc.png", "dj4tc4ih1"), "");
@@ -52,7 +52,7 @@ test("uploadImageToCloudinary streams buffers and deleteCloudinaryImage destroys
         cloudName: "dj4tc4ih1",
         apiKey: "12345",
         apiSecret: "secret",
-        folder: "carcare"
+        folder: "carsarthi"
     };
     const calls = { uploadOptions: null, destroyed: null };
     const uploader = {
@@ -66,8 +66,8 @@ test("uploadImageToCloudinary streams buffers and deleteCloudinaryImage destroys
                 },
                 final(next) {
                     cb(null, {
-                        secure_url: "https://res.cloudinary.com/dj4tc4ih1/image/upload/v1/carcare/models/car1.png",
-                        public_id: "carcare/models/car1",
+                        secure_url: "https://res.cloudinary.com/dj4tc4ih1/image/upload/v1/carsarthi/models/car1.png",
+                        public_id: "carsarthi/models/car1",
                         bytes: Buffer.concat(chunks).length
                     });
                     next();
@@ -82,12 +82,12 @@ test("uploadImageToCloudinary streams buffers and deleteCloudinaryImage destroys
 
     const sampleBuffer = Buffer.from("89504e470d0a1a0a", "hex");
     const uploaded = await uploadImageToCloudinary(sampleBuffer, "models", cfg, uploader);
-    assert.equal(uploaded.url, "https://res.cloudinary.com/dj4tc4ih1/image/upload/v1/carcare/models/car1.png");
-    assert.equal(calls.uploadOptions.folder, "carcare/models");
+    assert.equal(uploaded.url, "https://res.cloudinary.com/dj4tc4ih1/image/upload/v1/carsarthi/models/car1.png");
+    assert.equal(calls.uploadOptions.folder, "carsarthi/models");
     assert.equal(calls.uploadOptions.cloud_name, "dj4tc4ih1");
 
     await deleteCloudinaryImage(uploaded.url, cfg, uploader);
-    assert.equal(calls.destroyed.publicId, "carcare/models/car1");
+    assert.equal(calls.destroyed.publicId, "carsarthi/models/car1");
     assert.equal(calls.destroyed.options.invalidate, true);
 
     await assert.rejects(

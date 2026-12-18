@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Controller } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "@/components/AppAlerts";
-import { Button, InputOTP, InputOTPSlot } from "@/components/ui/primitives";
+import { Button, InputOTP, InputOTPSlot, RequiredMark } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { AuthHeading, FormError, FormField, PasswordField, SubmitButton, useAuthForm } from "./forms";
 import { recoverySchema, registrationSchema, verificationSchema } from "./schemas";
@@ -32,7 +32,7 @@ export function RegisterPage() {
                         <input id="acceptTerms" type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" aria-invalid={!!consentError}
                             aria-describedby={consentError ? "consent-error" : undefined} {...form.register("acceptTerms")} />
                         <div>
-                            <label htmlFor="acceptTerms">I agree to the terms and privacy policy.</label>
+                            <label htmlFor="acceptTerms">I agree to the terms and privacy policy.<RequiredMark /></label>
                             <p className="mt-1"><Link className="text-link" to="/terms" target="_blank" rel="noreferrer">Terms and Conditions</Link> · <Link className="text-link" to="/privacy" target="_blank" rel="noreferrer">Privacy Policy</Link></p>
                         </div>
                     </div>
@@ -92,7 +92,7 @@ export function VerifyEmailPage() {
             <form className="grid gap-4" noValidate onSubmit={submit(verify)}>
                 <FormField form={form} name="email" label="Email address" type="email" autoComplete="email" />
                 <div className="field">
-                    <label htmlFor="otp">Verification code</label>
+                    <label htmlFor="otp">Verification code<RequiredMark /></label>
                     <Controller name="otp" control={form.control} render={({ field, fieldState }) => (
                         <>
                             <InputOTP ref={field.ref} id="otp" value={field.value} onChange={field.onChange} onBlur={field.onBlur}

@@ -65,6 +65,7 @@ const passwordChangeOtp = new Schema({
 }, { versionKey: false });
 
 authAudit.index({ createdAt: -1 });
+authAudit.index({ event: 1, createdAt: -1 });
 
 export const PendingRegistration = model("PendingRegistration", pendingRegistration);
 export const AuthSession = model("AuthSession", authSession);

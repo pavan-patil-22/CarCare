@@ -1,8 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures.js";
 
-test("guest navigation stays accessible across viewport sizes and service stages support the keyboard", async ({ page, carcare }) => {
-    await page.goto(carcare.origin);
+test("guest navigation stays accessible across viewport sizes and service stages support the keyboard", async ({ page, carSarthi }) => {
+    await page.goto(carSarthi.origin);
     const desktop = page.getByRole("navigation", { name: "Main navigation" });
     await expect(desktop.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
     const photo = page.getByRole("img", { name: /vehicle inspector checking a car/ });
@@ -51,7 +51,7 @@ test("guest navigation stays accessible across viewport sizes and service stages
     // Verify split-screen Login & Register keep the exact home navbar and SVGs across mobile and desktop
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.locator("#site-header").getByRole("link", { name: "Login", exact: true }).click();
-    await expect(page).toHaveURL(carcare.origin + "/login");
+    await expect(page).toHaveURL(carSarthi.origin + "/login");
     await expect(desktop.getByRole("link", { name: "Services", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: "CarSarthi doorstep service illustration" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -61,7 +61,7 @@ test("guest navigation stays accessible across viewport sizes and service stages
     expect(loginBox.height).toBeGreaterThanOrEqual(700);
 
     await page.locator("#site-header").getByRole("link", { name: "Register", exact: true }).click();
-    await expect(page).toHaveURL(carcare.origin + "/register");
+    await expect(page).toHaveURL(carSarthi.origin + "/register");
     await expect(desktop.getByRole("link", { name: "Home", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: "Customer registration and vehicle setup illustration" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Create a customer account" })).toBeVisible();

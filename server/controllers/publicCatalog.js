@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { ServiceCategory } from "../models/ServiceCategory.js";
 import { ServicePackage } from "../models/ServicePackage.js";
+import { CatalogItem } from "../models/CatalogItem.js";
 import { VehicleMake } from "../models/VehicleMake.js";
 import { VehicleModel } from "../models/VehicleModel.js";
 import { VehicleSuggestion } from "../models/VehicleSuggestion.js";
@@ -34,11 +35,15 @@ export const publicCatalogHandlers = ({ config }) => ({
             filter.$or = [{ name: pattern }, { summary: pattern }, { description: pattern }];
         }
 
-        const packages = activeCatIds.length
-            ? await ServicePackage.find(filter)
-                .sort({ isFeatured: -1, basePrice: 1, createdAt: -1 })
-                .lean()
-            : [];
+        const [packages, catalogItems] = await Promise.all([
+            activeCatIds.length
+                ? ServicePackage.find(filter)
+                    .sort({ isFeatured: -1, basePrice: 1, createdAt: -1 })
+                    .lean()
+                : [],
+            CatalogItem.find().lean()
+        ]);
+        const catalogMap = new Map(catalogItems.map((c) => [String(c._id), c]));
 
         return res.json({
             categories: activeCategories.map((c) => ({
@@ -57,18 +62,30 @@ export const publicCatalogHandlers = ({ config }) => ({
                 summary: p.summary ?? "",
                 description: p.description,
                 vehicleCategories: p.vehicleCategories ?? [],
-                basePrice: p.basePrice,
+                basePrice: Number(p.basePrice ?? 0),
+                discountType: p.discountType ?? "percent",
+                discountValue: Number(p.discountValue ?? 0),
                 currency: p.currency ?? "INR",
                 estimatedDurationMinutes: p.estimatedDurationMinutes,
                 requiresInspection: Boolean(p.requiresInspection),
                 includedChecklist: p.includedChecklist ?? [],
-                includedItems: (p.includedItems ?? []).map((item) => ({
-                    catalogItemId: item.catalogItemId ? String(item.catalogItemId) : null,
-                    name: item.name,
-                    itemType: item.itemType || "service",
-                    unitPrice: Number(item.unitPrice ?? 0),
-                    quantity: Number(item.quantity ?? 1)
-                })),
+                includedItems: (p.includedItems ?? []).map((item) => {
+                    const liveCat = item.catalogItemId ? catalogMap.get(String(item.catalogItemId)) : null;
+                    return {
+                        catalogItemId: item.catalogItemId ? String(item.catalogItemId) : null,
+                        name: liveCat?.name ?? item.name,
+                        itemType: liveCat?.itemType ?? item.itemType ?? "service",
+                        unitPrice: Number(liveCat?.unitPrice ?? item.unitPrice ?? 0),
+                        vehiclePrices: (liveCat?.vehiclePrices ?? []).map((vp) => ({
+                            makeId: String(vp.makeId),
+                            modelId: String(vp.modelId),
+                            makeName: vp.makeName,
+                            modelName: vp.modelName,
+                            unitPrice: Number(vp.unitPrice ?? 0)
+                        })),
+                        quantity: Number(item.quantity ?? 1)
+                    };
+                }),
                 calculatedItemsTotal: Number(p.calculatedItemsTotal ?? 0),
                 recommendedIntervalKm: p.recommendedIntervalKm ?? null,
                 recommendedIntervalMonths: p.recommendedIntervalMonths ?? null,

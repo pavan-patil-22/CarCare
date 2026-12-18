@@ -8,7 +8,11 @@ import { CustomerVehicle } from "../models/CustomerVehicle.js";
 import { VehicleModel } from "../models/VehicleModel.js";
 import { VehicleMake } from "../models/VehicleMake.js";
 import { ROLES } from "../middleware/role.js";
-import { condition, fail } from "../utills/auth.js";
+import { ACCOUNT_STATUS } from "../accountStatus.js";
+import { ASSIGNMENT_STATUS } from "../models/AssignmentRequest.js";
+import { EMPLOYMENT_STATUS } from "../models/constants.js";
+import { listTechnicianDirectory, offerToSpecificTechnician } from "../services/assignmentEngine.js";
+import { audit, condition, fail } from "../utills/auth.js";
 import { enrichInvoices, sendInvoicePdfResponse, serializeInvoiceSummary } from "../services/invoicePdf.js";
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -29,7 +33,7 @@ const CLOSED_STATUSES = [
     BOOKING_STATUS.CANCELLED
 ];
 
-const serializeStaffMember = (user, profile, distanceKm, assignedAt) => {
+const serializeStaffMember = (user, profile, distanceKm, assignedAt, activeCasesCount = null) => {
     if (!user) return null;
     return {
         id: String(user._id),
@@ -46,11 +50,12 @@ const serializeStaffMember = (user, profile, distanceKm, assignedAt) => {
         serviceAreas: profile?.serviceAreas ?? [],
         lastKnownLocation: profile?.lastKnownLocation ?? null,
         distanceKm: distanceKm ?? null,
-        assignedAt: assignedAt ?? null
+        assignedAt: assignedAt ?? null,
+        ...(activeCasesCount !== null ? { activeCasesCount } : {})
     };
 };
 
-export const adminHistoryHandlers = ({ config } = {}) => ({
+export const adminHistoryHandlers = ({ config, send } = {}) => ({
     listServiceRequests: async (req, res) => {
         const q = String(req.query.q || "").trim();
         const status = String(req.query.status || "").trim();
@@ -170,7 +175,7 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
 
         const customerIds = [...new Set(bookings.map((b) => String(b.customerId)))];
         const staffIds = [...new Set([
-            ...bookings.flatMap((b) => [b.assignedInspectorId, b.assignedTechnicianId]),
+            ...bookings.flatMap((b) => [b.assignedInspectorId, b.assignedTechnicianId, b.preferredTechnicianId, b.preferredTechnicianSelectedBy]),
             ...offers.map((o) => o.inspectorId)
         ].filter(Boolean).map(String))];
         const allUserIds = [...new Set([...customerIds, ...staffIds])];
@@ -178,7 +183,7 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
             bookings.filter((b) => !b.vehicleSnapshot?.imageUrl).map((b) => b.vehicleId).filter(Boolean).map(String)
         )];
 
-        const [users, profiles, invoices, custVehicles] = await Promise.all([
+        const [users, profiles, invoices, custVehicles, techActiveOffers] = await Promise.all([
             allUserIds.length
                 ? User.find({ _id: condition("$in", allUserIds) }).select("name email phone role status isEmailVerified createdAt").lean()
                 : [],
@@ -188,8 +193,20 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
             Invoice.find({ serviceRequestId: condition("$in", bookingIds) }).lean(),
             missingImgVehicleIds.length
                 ? CustomerVehicle.find({ _id: condition("$in", missingImgVehicleIds) }).select("modelId makeId year color nickname ownershipType").lean()
+                : [],
+            staffIds.length
+                ? AssignmentRequest.find({
+                    inspectorId: condition("$in", staffIds),
+                    role: ROLES.TECHNICIAN,
+                    status: condition("$in", [ASSIGNMENT_STATUS.PENDING, ASSIGNMENT_STATUS.ACCEPTED])
+                }).select("inspectorId").lean()
                 : []
         ]);
+        const techCasesCountMap = new Map();
+        for (const tOffer of techActiveOffers) {
+            const key = String(tOffer.inspectorId);
+            techCasesCountMap.set(key, (techCasesCountMap.get(key) || 0) + 1);
+        }
 
         const modelIds = [...new Set(custVehicles.map((v) => v.modelId).filter(Boolean).map(String))];
         const makeIds = [...new Set(custVehicles.map((v) => v.makeId).filter(Boolean).map(String))];
@@ -277,12 +294,23 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
                         userMap.get(rawPendingTech.staffId),
                         profileMap.get(rawPendingTech.staffId),
                         rawPendingTech.distanceKm,
-                        rawPendingTech.createdAt
+                        rawPendingTech.createdAt,
+                        techCasesCountMap.get(rawPendingTech.staffId) ?? 0
                     ),
                     offerStatus: "pending",
                     expiresAt: rawPendingTech.expiresAt
                 }
                 : null;
+            const preferredTechUser = b.preferredTechnicianId ? userMap.get(String(b.preferredTechnicianId)) : null;
+            const preferredTechProfile = b.preferredTechnicianId ? profileMap.get(String(b.preferredTechnicianId)) : null;
+            const preferredTechSelector = b.preferredTechnicianSelectedBy ? userMap.get(String(b.preferredTechnicianSelectedBy)) : null;
+            const preferredTechnician = serializeStaffMember(
+                preferredTechUser,
+                preferredTechProfile,
+                null,
+                b.preferredTechnicianSelectedAt,
+                preferredTechUser ? (techCasesCountMap.get(String(preferredTechUser._id)) ?? 0) : null
+            );
 
             return {
                 id: String(b._id),
@@ -308,7 +336,17 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
                 inspectionCompletedAt: b.inspectionCompletedAt ?? null,
                 inspectionReport: b.inspectionReport ?? null,
                 quotationDecision: b.quotationDecision ?? { decision: "pending", decidedAt: null, reason: "" },
-                assignedTechnician: serializeStaffMember(technician, technicianProfile, b.assignedTechnicianDistanceKm, b.technicianAssignedAt),
+                preferredTechnician,
+                preferredTechnicianSelectedByName: preferredTechSelector?.name ?? "",
+                preferredTechnicianSelectedAt: b.preferredTechnicianSelectedAt ?? null,
+                technicianSelectionSource: b.technicianSelectionSource ?? "auto",
+                assignedTechnician: serializeStaffMember(
+                    technician,
+                    technicianProfile,
+                    b.assignedTechnicianDistanceKm,
+                    b.technicianAssignedAt,
+                    technician ? (techCasesCountMap.get(String(technician._id)) ?? 0) : null
+                ),
                 pendingTechnician,
                 serviceNotes: b.serviceNotes ?? "",
                 completedAt: b.completedAt ?? null,
@@ -374,5 +412,132 @@ export const adminHistoryHandlers = ({ config } = {}) => ({
         if (!invoice) return fail(res, 404, "NOT_FOUND", "Invoice not found.");
 
         return sendInvoicePdfResponse(res, invoice, config?.uploadsDir);
+    },
+
+    listTechnicianOptions: async (req, res) => {
+        const items = await listTechnicianDirectory();
+        return res.json({ items });
+    },
+
+    assignTechnician: async (req, res) => {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) return fail(res, 404, "NOT_FOUND", "Booking not found.");
+
+        const { technicianId } = req.input;
+        const [techUser, techProfile] = await Promise.all([
+            User.findOne({
+                _id: technicianId,
+                role: ROLES.TECHNICIAN,
+                status: ACCOUNT_STATUS.ACTIVE,
+                isEmailVerified: true
+            }).select("name email phone").lean(),
+            StaffProfile.findOne({
+                userId: technicianId,
+                role: ROLES.TECHNICIAN,
+                employmentStatus: EMPLOYMENT_STATUS.ACTIVE
+            }).lean()
+        ]);
+        if (!techUser || !techProfile) {
+            return fail(res, 400, "INVALID_TECHNICIAN", "Selected technician is unavailable or inactive.");
+        }
+
+        const now = new Date();
+        let outcome = null;
+        let offeredNow = false;
+
+        await mongoose.connection.transaction(async (session) => {
+            const booking = await ServiceRequest.findById(id).session(session);
+            if (!booking) {
+                outcome = { error: [404, "NOT_FOUND", "Booking not found."] };
+                return;
+            }
+            if ([BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.QUOTATION_REJECTED].includes(booking.status)) {
+                outcome = { error: [409, "BOOKING_CLOSED", "Cannot change technician on a closed booking."] };
+                return;
+            }
+
+            const prevTechId = booking.assignedTechnicianId;
+            booking.preferredTechnicianId = techUser._id;
+            booking.preferredTechnicianSelectedBy = req.user._id;
+            booking.preferredTechnicianSelectedAt = now;
+            booking.technicianSelectionSource = "admin";
+
+            const techStageStatuses = [
+                BOOKING_STATUS.INSPECTION_COMPLETED,
+                BOOKING_STATUS.TECHNICIAN_OFFERED,
+                BOOKING_STATUS.TECHNICIAN_ASSIGNED,
+                BOOKING_STATUS.NO_TECHNICIAN_AVAILABLE
+            ];
+            if (techStageStatuses.includes(booking.status)) {
+                await AssignmentRequest.updateMany(
+                    {
+                        serviceRequestId: booking._id,
+                        role: ROLES.TECHNICIAN,
+                        status: condition("$in", [ASSIGNMENT_STATUS.PENDING, ASSIGNMENT_STATUS.ACCEPTED])
+                    },
+                    { $set: { status: ASSIGNMENT_STATUS.CANCELLED, respondedAt: now } },
+                    { session }
+                );
+
+                if (prevTechId && String(prevTechId) !== String(techUser._id)) {
+                    const remainingAccepted = await AssignmentRequest.countDocuments({
+                        inspectorId: prevTechId,
+                        role: ROLES.TECHNICIAN,
+                        status: ASSIGNMENT_STATUS.ACCEPTED
+                    }).session(session);
+                    if (remainingAccepted === 0) {
+                        await StaffProfile.updateOne(
+                            { userId: prevTechId, role: ROLES.TECHNICIAN, availabilityStatus: "busy" },
+                            { $set: { availabilityStatus: "available" } },
+                            { session }
+                        );
+                    }
+                }
+
+                booking.assignedTechnicianId = null;
+                booking.assignedTechnicianDistanceKm = null;
+                booking.technicianAssignedAt = null;
+                booking.serviceOtpHash = undefined;
+                booking.serviceOtpEnc = undefined;
+
+                const offered = await offerToSpecificTechnician({
+                    serviceRequest: booking,
+                    technicianUserId: techUser._id,
+                    selectionSource: "admin",
+                    session
+                });
+                offeredNow = Boolean(offered?.offered);
+            }
+
+            await booking.save({ session });
+            outcome = { booking: booking.toObject() };
+        });
+
+        if (outcome?.error) {
+            const [status, code, msg] = outcome.error;
+            return fail(res, status, code, msg);
+        }
+
+        await audit("admin_technician_assigned", req.user._id, {
+            actorId: req.user._id,
+            targetId: outcome.booking._id,
+            targetType: "service_request",
+            summary: `Admin assigned technician ${techUser.name} (${techProfile.employeeId || "Technician"}) to ${outcome.booking.bookingReference}`
+        });
+
+        if (offeredNow && send) {
+            void send("assignmentNotification", techUser.email, {
+                name: techUser.name,
+                role: ROLES.TECHNICIAN,
+                bookingReference: outcome.booking.bookingReference,
+                actionUrl: "/technician/incoming-requests"
+            });
+        }
+
+        return res.json({
+            message: offeredNow
+                ? `Technician request sent to ${techUser.name}.`
+                : `${techUser.name} set as selected technician (will receive request after customer approval).`
+        });
     }
 });

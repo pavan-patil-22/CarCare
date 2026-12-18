@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Send } from "lucide-react";
-import { Button, Card, ErrorBanner, Input, Textarea } from "@/components/ui/primitives";
+import { Button, Card, ErrorBanner, Input, RequiredMark, Textarea } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 
 export function ContactEnquiryForm() {
@@ -42,11 +42,11 @@ export function ContactEnquiryForm() {
                 <fieldset disabled={sending} className="min-w-0 grid gap-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
-                            <label htmlFor="enquiry-name">Name</label>
+                            <label htmlFor="enquiry-name">Name<RequiredMark /></label>
                             <Input id="enquiry-name" name="name" autoComplete="name" required minLength={2} maxLength={100} />
                         </div>
                         <div className="field">
-                            <label htmlFor="enquiry-email">Email address</label>
+                            <label htmlFor="enquiry-email">Email address<RequiredMark /></label>
                             <Input id="enquiry-email" name="email" type="email" autoComplete="email" required maxLength={254} />
                         </div>
                     </div>
@@ -56,11 +56,11 @@ export function ContactEnquiryForm() {
                         <p id="enquiry-phone-help" className="text-xs text-muted-foreground">Include your country code if you’d like a WhatsApp reply.</p>
                     </div>
                     <div className="field">
-                        <label htmlFor="enquiry-subject">Subject</label>
+                        <label htmlFor="enquiry-subject">Subject<RequiredMark /></label>
                         <Input id="enquiry-subject" name="subject" required minLength={3} maxLength={120} />
                     </div>
                     <div className="field">
-                        <label htmlFor="enquiry-message">Your message</label>
+                        <label htmlFor="enquiry-message">Your message<RequiredMark /></label>
                         <Textarea id="enquiry-message" name="message" required maxLength={2500} rows={5} />
                     </div>
                     <Button type="submit" className="justify-self-start">
