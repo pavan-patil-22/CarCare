@@ -5,6 +5,7 @@ import "aos/dist/aos.css";
 import { AppAlerts } from "./components/AppAlerts.jsx";
 import App from "./App.jsx";
 import "./styles/global.css";
+import "./styles/auth.css";
 
 const root = document.getElementById("root");
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;

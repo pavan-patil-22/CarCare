@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { Button, Input, RequiredMark } from "@/components/ui/primitives";
 
 export function useAuthForm(schema, defaultValues = {}) {
@@ -25,7 +25,12 @@ export function useAuthForm(schema, defaultValues = {}) {
 }
 
 export function AuthHeading({ title, children }) {
-    return <div className="mb-6"><h1 className="section-title">{title}</h1><p className="copy mt-2 text-sm">{children}</p></div>;
+    return (
+        <div className="auth-heading mb-6">
+            <h1 className="section-title">{title}</h1>
+            {children && <p className="copy mt-2 text-sm">{children}</p>}
+        </div>
+    );
 }
 
 export function FormError({ error }) {
@@ -38,7 +43,7 @@ export function FormField({ form, name, label, hint, required = true, ...input }
     return (
         <div className="field">
             <label htmlFor={name}>{label}{required && <RequiredMark />}</label>
-            <Input id={name} aria-required={required || undefined} aria-invalid={!!error} aria-describedby={description || undefined} {...input} {...form.register(name)} />
+            <Input id={name} placeholder=" " aria-required={required || undefined} aria-invalid={!!error} aria-describedby={description || undefined} {...input} {...form.register(name)} />
             {hint && <span id={`${name}-hint`} className="text-xs text-muted-foreground">{hint}</span>}
             {error && <span id={`${name}-error`} className="field-error">{error}</span>}
         </div>
@@ -53,7 +58,8 @@ export function PasswordField({ form, name = "password", label = "Password", aut
                 required={required} className={toggle ? "pr-12" : undefined} />
             {toggle && (
                 <Button variant="ghost" type="button" className="absolute right-0 top-[1.625rem] min-w-11 px-2"
-                    aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible((value) => !value)}>
+                    aria-label={`${visible ? "Hide" : "Show"} ${name === "confirmPassword" ? "password confirmation" : "password"}`} aria-controls={name}
+                    onClick={() => setVisible((value) => !value)}>
                     {visible ? <EyeOff size={17} /> : <Eye size={17} />}
                 </Button>
             )}
@@ -62,5 +68,11 @@ export function PasswordField({ form, name = "password", label = "Password", aut
 }
 
 export function SubmitButton({ form, label, loading, disabled }) {
-    return <Button type="submit" disabled={disabled || form.formState.isSubmitting}>{form.formState.isSubmitting ? loading : label}</Button>;
+    const { isSubmitting } = form.formState;
+    return (
+        <Button type="submit" disabled={disabled || isSubmitting} aria-busy={isSubmitting}>
+            {isSubmitting && <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />}
+            {isSubmitting ? loading : label}
+        </Button>
+    );
 }

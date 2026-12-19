@@ -52,8 +52,24 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     await guestPage.goto(carSarthi.origin + "/");
     await expect(guestPage.getByText("Doorstep AC Gas Refill")).toBeVisible();
     await expect(guestPage.getByText("How CarSarthi Works")).toBeVisible();
-    await guestPage.getByRole("button", { name: "Hyundai" }).click();
-    await expect(guestPage.getByRole("button", { name: /Creta/ })).toBeVisible();
+    const brand = guestPage.getByRole("button", { name: "Hyundai", exact: true });
+    const model = guestPage.getByRole("button", { name: /Creta/ });
+    const picker = guestPage.locator(".vehicle-chooser");
+    await picker.scrollIntoViewIfNeeded();
+    const rowTop = (option) => option.evaluate((element) =>
+        element.parentElement.getBoundingClientRect().top - element.closest(".vehicle-chooser").getBoundingClientRect().top
+    );
+    await guestPage.evaluate(() => document.fonts.ready);
+    const brandTop = await rowTop(brand);
+    await brand.press("Enter");
+    await expect(model).toBeVisible();
+    await expect(brand).toHaveCount(0);
+    expect(Math.abs(await rowTop(model) - brandTop)).toBeLessThan(2);
+    const back = guestPage.getByRole("button", { name: "All brands" });
+    await expect(back).toBeFocused();
+    await back.press("Enter");
+    await expect(brand).toBeFocused();
+    await expect(model).toHaveCount(0);
     await guestPage.getByRole("tab", { name: "Review and Approve Quotation" }).click();
     await expect(guestPage.getByText("Quote includes package, parts and labour")).toBeVisible();
     await guestPage.goto(carSarthi.origin + "/services");
@@ -66,6 +82,8 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     await guestPage.getByRole("searchbox", { name: "Search packages" }).fill("no matching service");
     await expect(guestPage.getByText("No matching packages")).toBeVisible();
     await guestPage.getByRole("button", { name: "Clear filters" }).click();
+    await expect(brand).toBeVisible();
+    await expect(model).toHaveCount(0);
     await guestPage.getByRole("button", { name: "View package" }).first().click();
     const preview = guestPage.getByRole("dialog", { name: "Doorstep AC Gas Refill" });
     await expect(preview.getByText(/Complete AC inspection, leak test/)).toBeVisible();

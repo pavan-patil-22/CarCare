@@ -75,6 +75,8 @@ test("password reset uses the emailed fragment and removes it from the browser U
     await page.getByLabel("Email address").fill(email);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(page.getByRole("status")).toContainText("If the account is eligible");
+    await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Back to login" })).toHaveAttribute("href", "/login");
     const message = carSarthi.messages.find((item) => item.recipient === email);
     const url = message.textContent.match(/https?:\/\/\S+\/reset-password#\S+/)[0];
     await page.goto(url);
@@ -109,4 +111,24 @@ test("guest and staff navigation fit a mobile viewport and revoked sessions show
     await page.reload();
     await expect(page).toHaveURL(carSarthi.origin + "/session-expired");
     await expect(page.getByRole("heading", { name: "Session expired" })).toBeVisible();
+});
+
+test("mobile account forms keep labels, errors and password controls usable", async ({ page, carSarthi }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(carSarthi.origin + "/login");
+    const main = page.getByRole("main");
+    await main.getByRole("button", { name: "Sign in" }).click();
+    await expect(main.getByLabel("Email address")).toHaveAccessibleDescription("Enter a valid email address.");
+    await expect(main.getByLabel("Password", { exact: true })).toHaveAccessibleDescription("Enter your password.");
+    await main.getByRole("link", { name: "Create account" }).click();
+    const confirmation = main.getByLabel("Confirm password", { exact: true });
+    await confirmation.fill("test value");
+    await main.getByRole("button", { name: "Show password confirmation" }).click();
+    await expect(confirmation).toHaveAttribute("type", "text");
+    await expect(main.getByLabel("Password", { exact: true })).toHaveAttribute("type", "password");
+    await main.getByRole("button", { name: "Hide password confirmation" }).click();
+    await expect(confirmation).toHaveAttribute("type", "password");
+    await main.getByRole("button", { name: "Create account" }).click();
+    await expect(main.getByRole("checkbox")).toHaveAccessibleDescription("Agree to the terms and privacy policy to continue.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

@@ -72,8 +72,6 @@
 }
 @media (min-width: 64rem) {
     .journey-steps { grid-template-columns: repeat(5, 1fr); margin-block: 56px 40px; }
-    .journey-steps::before { display: none; }
-    .journey-line { display: block; position: absolute; top: 10px; left: 10%; width: 80%; height: 64px; }
     .journey-step { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 10px; }
     .journey-icon { width: 84px; height: 84px; margin-bottom: 10px; }
     .step-title { font-size: clamp(1rem, 1.37vw, 1.22rem); }

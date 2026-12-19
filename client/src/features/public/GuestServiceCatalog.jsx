@@ -13,6 +13,7 @@ export function GuestServiceCatalog({ bookTo, bookLabel }) {
     const [catalog, setCatalog] = useState(null);
     const [error, setError] = useState("");
     const [attempt, setAttempt] = useState(0);
+    const [activeMakeId, setActiveMakeId] = useState("");
     const [selectedModel, setSelectedModel] = useState(null);
     const [categoryId, setCategoryId] = useState("");
     const [search, setSearch] = useState("");
@@ -56,6 +57,7 @@ export function GuestServiceCatalog({ bookTo, bookLabel }) {
     const filtered = Boolean(query || categoryId || selectedModel);
     const reset = () => {
         setSearch("");
+        setActiveMakeId("");
         setCategoryId("");
         setSelectedModel(null);
     };
@@ -63,6 +65,8 @@ export function GuestServiceCatalog({ bookTo, bookLabel }) {
     return (
         <div className="package-catalog grid min-w-0 gap-6">
             <PublicCarSelector
+                activeMakeId={activeMakeId}
+                setActiveMakeId={setActiveMakeId}
                 makes={makes}
                 models={models}
                 selectedModel={selectedModel}

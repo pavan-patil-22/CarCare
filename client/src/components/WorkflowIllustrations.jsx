@@ -1,9 +1,12 @@
 import { useId, useRef, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Pause, Play } from "lucide-react";
+import van from "@/assets/images/services/doorstep-van.webp";
+import { JourneyBridge } from "./JourneyBridge";
 
 const steps = [
     {
         title: "Book an Inspection",
+        vehicle: "bike",
         description: "Choose a package, address and inspection time.",
         summary: "Select a package that fits your car, pin your location on the map and add any notes for the inspector.",
         highlights: ["Compatible packages for your vehicle", "Map pin and address notes", "Preferred inspection time"],
@@ -37,11 +40,12 @@ const steps = [
     },
     {
         title: "Technician Service",
+        vehicle: "van",
         description: "A technician returns to complete the approved work.",
         summary: "Your technician arrives with the inspection report and parts list. Confirm completion with your second verification code.",
         highlights: ["Technician gets full parts & report brief", "Confirm completion with your code", "View assignment status in your account"],
         icon: <>
-            <g className="journey-van">
+            <g>
                 <path d="M10 36H3V13h25v23H18m10-18h9l7 9v9h-4m-8 0h-4m5-16v7h10" />
                 <circle cx="14" cy="36" r="4" /><circle cx="36" cy="36" r="4" />
                 <path className="gold-stroke" d="M10 23h11m-5.5-5.5v11" />
@@ -62,6 +66,7 @@ const steps = [
 ];
 
 export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", embedded = false }) {
+    const [paused, setPaused] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const tabs = useRef([]);
     const id = useId();
@@ -83,16 +88,20 @@ export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", emb
 
     return (
         <section className={embedded ? "journey" : "journey wrap section-space"} aria-labelledby={`${id}-title`}>
-            <div data-aos="fade-up" data-aos-duration="600">
-                <p className="eyeline">From booking to billing</p>
-                <h2 className="section-title" id={`${id}-title`}>{heading}</h2>
+            <div className="journey-heading" data-aos="fade-up" data-aos-duration="600">
+                <div>
+                    <p className="eyeline">From booking to billing</p>
+                    <h2 className="section-title" id={`${id}-title`}>{heading}</h2>
+                </div>
+                <button className="journey-playback" type="button" onClick={() => setPaused(!paused)}
+                    aria-label={paused ? "Play vehicle animations" : "Pause vehicle animations"}>
+                    {paused ? <Play size={17} /> : <Pause size={17} />}
+                </button>
             </div>
-            <div className="journey-steps" role="tablist" aria-label="Service stages">
-                <svg className="journey-line" viewBox="0 0 800 64" preserveAspectRatio="none" aria-hidden="true" data-aos="draw">
-                    <path pathLength="1" d="M0 32Q100 -18 200 32T400 32T600 32T800 32" />
-                </svg>
-                {steps.map(({ icon, title, description }, index) => (
-                    <div key={title} role="presentation" data-aos="fade-up" data-stagger="" style={{ "--stagger": `${index * 80}ms` }}>
+            <div className="journey-steps" data-paused={paused} role="tablist" aria-label="Service stages">
+                {steps.map(({ icon, title, description, vehicle }, index) => (
+                    <div key={title} className="journey-stop" role="presentation" data-aos="fade-up" data-stagger="" style={{ "--stagger": `${index * 80}ms` }}>
+                        {index < steps.length - 1 && <JourneyBridge vehicle={vehicle} reverse={index === 1 || index === 2} />}
                         <button id={`${id}-tab-${index}`} type="button" role="tab" className="journey-step"
                             ref={(tab) => { tabs.current[index] = tab; }}
                             tabIndex={activeIndex === index ? 0 : -1} aria-selected={activeIndex === index} aria-controls={`${id}-panel`}
@@ -108,7 +117,7 @@ export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", emb
                 ))}
             </div>
             <div id={`${id}-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tab-${activeIndex}`} className="journey-panel">
-                <div key={activeStep.title} className="guest-enter grid items-center gap-5 md:grid-cols-[1.2fr_1fr] md:gap-12">
+                <div key={activeStep.title} className="guest-enter grid content-center gap-5">
                     <div>
                         <h3 className="text-xl font-bold">{activeStep.title}</h3>
                         <p className="copy mt-2">{activeStep.summary}</p>
@@ -116,11 +125,19 @@ export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", emb
                     <ul className="grid gap-2.5">
                         {activeStep.highlights.map((point) => (
                             <li key={point} className="flex items-start gap-2 text-sm">
-                                <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                                <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />
                                 {point}
                             </li>
                         ))}
                     </ul>
+                </div>
+                <div className="journey-feature">
+                    <p>We come to <span>you
+                        <svg viewBox="0 0 100 12" aria-hidden="true">
+                            <path d="M3 9Q38 1 97 5" />
+                        </svg>
+                    </span></p>
+                    <img src={van} alt="CarSarthi doorstep service van" width={960} height={640} loading="lazy" decoding="async" />
                 </div>
             </div>
         </section>

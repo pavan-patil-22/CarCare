@@ -48,24 +48,43 @@ test("guest navigation stays accessible across viewport sizes and service stages
     await expect(page.getByText(/The first visit covers inspection and a quotation/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
-    // Verify split-screen Login & Register keep the exact home navbar and SVGs across mobile and desktop
+    // The account pages keep the public navigation and share the technician photo.
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.locator("#site-header").getByRole("link", { name: "Sign In", exact: true }).click();
     await expect(page).toHaveURL(carSarthi.origin + "/login");
     await expect(desktop.getByRole("link", { name: "Services", exact: true })).toBeVisible();
-    await expect(page.getByRole("img", { name: "CarSarthi doorstep service illustration" })).toBeVisible();
+    const technician = page.getByRole("img", { name: "CarSarthi technician standing beside a white SUV" });
+    await expect.poll(() => technician.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+    const expectSplitLayout = async () => {
+        const form = await page.locator("main form").boundingBox();
+        const photo = await technician.boundingBox();
+        expect(form.x + form.width).toBeLessThanOrEqual(photo.x);
+        expect(form.y).toBeLessThan(photo.y + photo.height);
+        expect(form.y + form.height).toBeGreaterThan(photo.y);
+    };
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expectSplitLayout();
     const loginSection = page.locator("#main-content > section");
     const loginBox = await loginSection.boundingBox();
     expect(loginBox.width).toBeGreaterThanOrEqual(1260);
     expect(loginBox.height).toBeGreaterThanOrEqual(700);
+    await expect(loginSection.getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/register");
+    await loginSection.getByRole("link", { name: "Forgot password?" }).click();
+    await expect(page.getByRole("heading", { name: "Forgot password" })).toBeVisible();
+    await expect(technician).toBeVisible();
+    await expectSplitLayout();
+    await page.getByRole("link", { name: "Back to login" }).click();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
     await page.locator("#site-header").getByRole("link", { name: "Register", exact: true }).click();
     await expect(page).toHaveURL(carSarthi.origin + "/register");
     await expect(desktop.getByRole("link", { name: "Home", exact: true })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Customer registration and vehicle setup illustration" })).toBeVisible();
+    await expect(technician).toBeVisible();
     await expect(page.getByRole("heading", { name: "Create a customer account" })).toBeVisible();
+    await expectSplitLayout();
     await page.setViewportSize({ width: 320, height: 780 });
+    const mobilePhoto = await technician.boundingBox();
+    expect(mobilePhoto.y + mobilePhoto.height).toBeLessThanOrEqual((await page.locator("main form").boundingBox()).y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
@@ -91,4 +110,29 @@ test("hero and booking links fit every supported viewport with reduced motion", 
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Home" }).click();
     await booking.click();
     await expect(page).toHaveURL(carSarthi.origin + "/login");
+});
+
+test("the inspector and service van travel along the timeline and can be paused", async ({ page, carSarthi }) => {
+    await page.goto(carSarthi.origin + "/how-it-works");
+    const bike = page.locator(".journey-bike");
+    const van = page.locator(".journey-van");
+    const traffic = page.locator(".journey-travel");
+    await expect(traffic).toHaveCount(2);
+    await expect(bike).toBeVisible();
+    await expect(van).toBeVisible();
+    await expect(traffic.first()).toHaveCSS("animation-name", /drive-across/);
+    await expect(traffic.last()).toHaveCSS("animation-name", /drive-across/);
+    await page.getByRole("button", { name: "Pause vehicle animations" }).click();
+    await expect(traffic.first()).toHaveCSS("animation-play-state", "paused");
+    await expect(traffic.last()).toHaveCSS("animation-play-state", "paused");
+    await page.getByRole("button", { name: "Play vehicle animations" }).click();
+    await expect(traffic.first()).toHaveCSS("animation-play-state", /^running(, running)*$/);
+    await page.setViewportSize({ width: 320, height: 780 });
+    await expect(traffic.first()).toHaveCSS("animation-name", /drive-down/);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(traffic.first()).toHaveCSS("animation-name", "none");
+    await expect(traffic.last()).toHaveCSS("animation-name", "none");
+    await expect(page.getByRole("button", { name: "Pause vehicle animations" })).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "CarSarthi doorstep service van" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

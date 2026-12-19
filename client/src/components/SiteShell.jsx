@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import technician from "@/assets/images/technicians/auth.webp";
 import mark from "@/assets/images/brand-mark.webp";
 import { ArrowRight, ArrowUp, ChevronDown, CircleUserRound, LayoutDashboard, Mail, MapPin, Phone, UserRound, X } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -249,9 +250,31 @@ export function SiteShell() {
 
 export function AuthLayout() {
     const { pathname } = useLocation();
+    if (["/login", "/register", "/forgot-password"].includes(pathname.replace(/\/+$/, "").toLowerCase())) {
+        return (
+            <section className="auth-layout account-layout">
+                <div className="account-inner">
+                    <div className="auth-form account-form">
+                        <div className="account-brand" aria-hidden="true">
+                            <svg viewBox="0 0 170 33" width="170" fill="currentColor">
+                                <path d="M1 31c10-6 23-9 38-10C56 10 66 2 87 2c22 0 31 8 45 16 13 1 26 5 37 12-14-4-27-6-40-7C112 14 105 8 86 8 68 8 58 15 41 26c-14 0-28 2-40 5Z" />
+                            </svg>
+                            CarSarthi
+                        </div>
+                        <div key={pathname} className="guest-enter">
+                            <Outlet />
+                        </div>
+                    </div>
+                    <div className="account-scene">
+                        <img src={technician} width={1100} height={1375} alt="CarSarthi technician standing beside a white SUV" fetchPriority="high" />
+                    </div>
+                </div>
+            </section>
+        );
+    }
     return (
         <section className="auth-layout grid w-full lg:grid-cols-2">
-            <AuthShowcasePanel pathname={pathname} />
+            <AuthShowcasePanel />
             <div className="auth-form flex min-w-0 flex-col justify-center bg-card px-5 py-10 sm:px-10 lg:px-16">
                 <div key={pathname} className="guest-enter mx-auto w-full max-w-md">
                     <Outlet />

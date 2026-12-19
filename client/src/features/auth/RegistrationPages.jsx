@@ -20,28 +20,30 @@ export function RegisterPage() {
     const consentError = form.formState.errors.acceptTerms?.message;
     return (
         <>
-            <AuthHeading title="Create a customer account">Register to access your CarSarthi customer dashboard.</AuthHeading>
-            <form className="grid gap-4" noValidate onSubmit={submit(register)}>
+            <AuthHeading title="Create a customer account" />
+            <form className="account-registration grid gap-3" noValidate onSubmit={submit(register)}>
                 <FormField form={form} name="name" label="Full name" autoComplete="name" />
                 <FormField form={form} name="email" label="Email address" type="email" autoComplete="email" />
-                <FormField form={form} name="phone" label="Phone number" type="tel" autoComplete="tel" hint="Use international format with the country code." />
+                <FormField form={form} name="phone" label="Phone number" type="tel" autoComplete="tel" hint="Include the country code, e.g. +919876543210." />
                 <PasswordField form={form} autoComplete="new-password" />
-                <PasswordField form={form} name="confirmPassword" label="Confirm password" autoComplete="new-password" toggle={false} />
+                <PasswordField form={form} name="confirmPassword" label="Confirm password" autoComplete="new-password" />
                 <div>
-                    <div className="flex items-start gap-2 text-sm leading-relaxed">
-                        <input id="acceptTerms" type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" aria-invalid={!!consentError}
+                    <div className="account-consent">
+                        <input id="acceptTerms" type="checkbox" className="size-5 shrink-0 accent-primary"
+                            aria-labelledby="consent-text" aria-invalid={!!consentError}
                             aria-describedby={consentError ? "consent-error" : undefined} {...form.register("acceptTerms")} />
-                        <div>
-                            <label htmlFor="acceptTerms">I agree to the terms and privacy policy.<RequiredMark /></label>
-                            <p className="mt-1"><Link className="text-link" to="/terms" target="_blank" rel="noreferrer">Terms and Conditions</Link> · <Link className="text-link" to="/privacy" target="_blank" rel="noreferrer">Privacy Policy</Link></p>
-                        </div>
+                        <p id="consent-text">
+                            <label htmlFor="acceptTerms">I agree to the </label>
+                            <Link className="text-link" to="/terms" target="_blank" rel="noreferrer">terms</Link> and{" "}
+                            <Link className="text-link" to="/privacy" target="_blank" rel="noreferrer">privacy policy</Link>.<RequiredMark />
+                        </p>
                     </div>
                     {consentError && <p id="consent-error" className="field-error mt-1">{consentError}</p>}
                 </div>
                 <FormError error={error} />
                 <SubmitButton form={form} label="Create account" loading="Creating account…" />
             </form>
-            <p className="mt-5 text-sm text-muted-foreground">Already registered? <Link className="text-link" to="/login">Sign in</Link></p>
+            <p className="account-sign-in">Already registered? <Link className="text-link" to="/login">Sign in</Link></p>
         </>
     );
 }

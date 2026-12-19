@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "react";
+import { ArrowLeft, MailCheck } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "@/components/AppAlerts";
 import { api } from "@/lib/api";
@@ -55,15 +56,17 @@ export function LoginPage() {
 
     return (
         <>
-            <AuthHeading title="Sign in">Access your CarSarthi account.</AuthHeading>
+            <AuthHeading title="Sign in" />
             <form className="grid gap-4" noValidate onSubmit={submit(login)}>
                 <FormField form={form} name="email" label="Email address" type="email" autoComplete="username" />
                 <PasswordField form={form} autoComplete="current-password" />
-                <Link className="text-link justify-self-end text-sm" to="/forgot-password">Forgot password?</Link>
                 <FormError error={error} />
                 <SubmitButton form={form} label="Sign in" loading="Signing in…" />
             </form>
-            <p className="mt-5 text-sm text-muted-foreground">New to CarSarthi? <Link className="text-link" to="/register">Create an account</Link></p>
+            <div className="account-links">
+                <Link className="text-link" to="/forgot-password">Forgot password?</Link>
+                <Link className="text-link" to="/register">Create account</Link>
+            </div>
         </>
     );
 }
@@ -77,14 +80,22 @@ export function ForgotPasswordPage() {
     };
     return (
         <>
-            <AuthHeading title="Forgot password">Enter the email address associated with your account.</AuthHeading>
-            <form className="grid gap-4" noValidate onSubmit={submit(request)}>
-                <FormField form={form} name="email" label="Email address" type="email" autoComplete="email" />
-                <FormError error={error} />
-                {notice && <p role="status" className="notice">{notice}</p>}
-                <SubmitButton form={form} label="Send reset link" loading="Requesting link…" disabled={!!notice} />
-            </form>
-            <Link className="text-link mt-5 inline-block text-sm" to="/login">Back to login</Link>
+            {notice ? (
+                <div className="account-confirmation" role="status">
+                    <MailCheck size={34} aria-hidden="true" />
+                    <AuthHeading title="Check your inbox">{notice}</AuthHeading>
+                </div>
+            ) : (
+                <>
+                    <AuthHeading title="Forgot password">Enter your account email to request a password reset link.</AuthHeading>
+                    <form className="grid gap-4" noValidate onSubmit={submit(request)}>
+                        <FormField form={form} name="email" label="Email address" type="email" autoComplete="email" />
+                        <FormError error={error} />
+                        <SubmitButton form={form} label="Send reset link" loading="Requesting link…" />
+                    </form>
+                </>
+            )}
+            <Link className="account-back text-link" to="/login"><ArrowLeft size={16} aria-hidden="true" />Back to login</Link>
         </>
     );
 }
