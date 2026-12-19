@@ -385,13 +385,11 @@ export function AdminPackagesPage() {
                                             <Button type="button" variant="outline" className="min-h-9 px-3 text-xs" onClick={() => void togglePackageStatus(pkg)}>
                                                 <Power size={13} /> {pkg.isActive ? "Deactivate" : "Activate"}
                                             </Button>
-                                            {!pkg.hasBookings && (
-                                                <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs text-destructive border-[#ebc9ce]"
-                                                    aria-label={`Delete ${pkg.name}`}
-                                                    onClick={() => setDeleteModal({ open: true, pkg, busy: false })}>
-                                                    <Trash2 size={13} />
-                                                </Button>
-                                            )}
+                                            <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs text-destructive border-[#ebc9ce]"
+                                                aria-label={`Delete ${pkg.name}`}
+                                                onClick={() => setDeleteModal({ open: true, pkg, busy: false })}>
+                                                <Trash2 size={13} />
+                                            </Button>
                                         </div>
                                     </div>
                                 </Card>
@@ -630,7 +628,11 @@ export function AdminPackagesPage() {
                 open={deleteModal.open}
                 onOpenChange={(open) => setDeleteModal((p) => ({ ...p, open }))}
                 title="Delete Service Package"
-                description={deleteModal.pkg ? `Permanently remove ${deleteModal.pkg.code} (${deleteModal.pkg.name})?` : ""}
+                description={deleteModal.pkg
+                    ? (deleteModal.pkg.hasBookings
+                        ? `Permanently remove ${deleteModal.pkg.code} (${deleteModal.pkg.name}) from the catalog? Existing bookings will keep their saved package details.`
+                        : `Permanently remove ${deleteModal.pkg.code} (${deleteModal.pkg.name})?`)
+                    : ""}
                 confirmLabel="Delete package"
                 destructive
                 busy={deleteModal.busy}

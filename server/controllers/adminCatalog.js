@@ -370,17 +370,14 @@ export const adminCatalogHandlers = () => ({
 
         const existing = await ServicePackage.findById(id).lean();
         if (!existing) return fail(res, 404, "NOT_FOUND", "Service package not found.");
-        if (existing.hasBookings) {
-            return fail(res, 409, "PACKAGE_IN_USE", "Packages with associated bookings cannot be deleted. Deactivate it instead.");
-        }
 
         await ServicePackage.deleteOne({ _id: id });
         await audit("service_package_deleted", req.user._id, {
             actorId: req.user._id,
             targetId: existing._id,
             targetType: "service_package",
-            summary: `Deleted unused service package ${existing.code} (${existing.name})`,
-            metadata: { packageCode: existing.code }
+            summary: `Deleted service package ${existing.code} (${existing.name})`,
+            metadata: { packageCode: existing.code, hadBookings: Boolean(existing.hasBookings) }
         });
 
         return res.json({ message: "Service package deleted." });

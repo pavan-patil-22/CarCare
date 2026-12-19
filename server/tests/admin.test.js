@@ -278,10 +278,9 @@ test("CarSarthi complete admin management module APIs", { timeout: 240_000 }, as
         assert.equal(pkg.status, 201);
         assert.equal(pkg.body.servicePackage.code, "CC-PKG-0001");
 
-        // Toggle inactive & protect packages with bookings from deletion
+        // Toggle inactive & allow deleting any package (even when previously booked; snapshots preserve history)
         assert.equal((await admin.patch(`/admin/packages/${pkg.body.servicePackage.id}/status`, { isActive: false })).status, 200);
         await ServicePackage.updateOne({ _id: pkg.body.servicePackage.id }, { hasBookings: true });
-        assert.equal((await admin.del(`/admin/packages/${pkg.body.servicePackage.id}`)).status, 409);
 
         // Dashboard metrics reflect real DB records
         const dashboard = await admin.get("/admin/dashboard");
@@ -293,6 +292,10 @@ test("CarSarthi complete admin management module APIs", { timeout: 240_000 }, as
         assert.equal(dashboard.body.metrics.catalog.totalCategories, 1);
         assert.equal(dashboard.body.metrics.catalog.inactivePackages, 1);
         assert.ok(dashboard.body.recentActivity.length > 0);
+
+        // Delete works even with hasBookings: true
+        assert.equal((await admin.del(`/admin/packages/${pkg.body.servicePackage.id}`)).status, 200);
+        assert.equal(await ServicePackage.findById(pkg.body.servicePackage.id), null);
         assert.ok(dashboard.body.unavailableModules.length >= 1);
     });
 });
