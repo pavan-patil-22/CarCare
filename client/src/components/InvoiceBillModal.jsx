@@ -1,3 +1,4 @@
+import mark from "@/assets/images/brand-mark.webp";
 import { useEffect, useState } from "react";
 import { CarFront, Download, Printer, UserCheck, Wrench } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
@@ -103,19 +104,19 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
 
                 {/* Web & Printable Invoice Sheet */}
                 <div className="invoice-sheet overflow-hidden rounded-xl border border-border bg-white text-foreground shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-4 bg-[#142640] px-6 py-5 text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-4 bg-navy-dark px-6 py-5 text-white">
                         <div className="flex items-center gap-3">
                             <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/95 p-1">
-                                <img src="/logo%20carsarathi.png" alt="CarSarthi" className="h-8 w-auto object-contain" />
+                                <img src={mark} alt="CarSarthi" width={180} height={125} className="w-8 object-contain" />
                             </span>
                             <div>
                                 <div className="text-xl font-bold tracking-tight">CarSarthi</div>
-                                <div className="text-xs text-[#c9d9f0]">Your car Our care · Doorstep Vehicle Inspection &amp; Service</div>
+                                <div className="text-xs text-inverse">Your car. Our care. · Doorstep Vehicle Inspection &amp; Service</div>
                             </div>
                         </div>
                         <div className="text-right">
                             <div className="text-sm font-bold tracking-wider uppercase">Service Invoice</div>
-                            <div className="font-mono text-xs text-[#c9d9f0]">{invoice.invoiceNumber}</div>
+                            <div className="font-mono text-xs text-inverse">{invoice.invoiceNumber}</div>
                         </div>
                     </div>
 
@@ -269,7 +270,7 @@ export function InvoiceBillModal({ open, onOpenChange, invoice, pdfPath }) {
                                 <span>Parts Amount</span>
                                 <span className="font-medium text-foreground">{formatCurrency(invoice.partsAmount, currency)}</span>
                             </div>
-                            <div className="mt-1 flex w-full max-w-xs justify-between rounded-lg bg-[#eef4fd] px-3.5 py-2.5 text-sm font-bold text-primary">
+                            <div className="mt-1 flex w-full max-w-xs justify-between rounded-lg bg-gold-soft px-3.5 py-2.5 text-sm font-bold text-primary">
                                 <span>Total Amount</span>
                                 <span>{formatCurrency(invoice.totalAmount, currency)}</span>
                             </div>

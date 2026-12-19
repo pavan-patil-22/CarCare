@@ -229,7 +229,7 @@ export function CustomerVehiclesPage({ vehicles, selectedVehicleId, onSelect, on
                                     <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs" onClick={() => openEdit(v)}>
                                         <Pencil size={13} /> Edit
                                     </Button>
-                                    <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs text-destructive border-[#ebc9ce]"
+                                    <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs text-destructive border-danger-border"
                                         aria-label={`Remove ${v.makeName} ${v.modelName}`}
                                         onClick={() => setDeleteModal({ open: true, vehicle: v, busy: false })}>
                                         <Trash2 size={13} />

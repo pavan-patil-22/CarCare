@@ -415,7 +415,7 @@ export function AdminSettingsPage() {
                                         <Button type="button" variant="outline" disabled={mfaBusy} onClick={regenerateCodes}>
                                             Regenerate recovery codes
                                         </Button>
-                                        <Button type="button" variant="outline" className="text-destructive border-[#ebc9ce]" disabled={mfaBusy} onClick={disableMfa}>
+                                        <Button type="button" variant="outline" className="text-destructive border-danger-border" disabled={mfaBusy} onClick={disableMfa}>
                                             <ShieldOff size={15} /> Disable MFA
                                         </Button>
                                     </div>

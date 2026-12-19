@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowRight, ArrowUp, Menu, X } from "lucide-react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import mark from "@/assets/images/brand-mark.webp";
+import { ArrowRight, ArrowUp, ChevronDown, CircleUserRound, LayoutDashboard, Mail, MapPin, Phone, UserRound, X } from "lucide-react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { AuthShowcasePanel } from "./AuthShowcasePanel";
@@ -23,18 +25,12 @@ export const policyLinks = [
 
 export function Brand({ label = "CarSarthi home", compact = false, showTagline = true, inverted = false, className = "" }) {
     return (
-        <Link to="/" aria-label={label} className={`inline-flex shrink-0 items-center gap-2.5 text-lg font-bold tracking-tight ${className}`}>
-            <span className={inverted ? "grid size-10 shrink-0 place-items-center rounded-lg bg-white/95 p-1" : "grid size-10 shrink-0 place-items-center"}>
-                <img src="/logo%20carsarathi.png" alt="" className="h-9 w-auto object-contain" />
-            </span>
+        <Link to="/" aria-label={label} className={`brand shrink-0 ${inverted ? "brand-inverted" : ""} ${className}`}>
+            <img src={mark} alt="" width={180} height={125} />
             {!compact && (
-                <span className="flex flex-col leading-tight">
+                <span className="flex flex-col">
                     <span>CarSarthi</span>
-                    {showTagline && (
-                        <span className={`text-[10px] font-medium tracking-wide ${inverted ? "text-[#c9d9f0]" : "text-muted-foreground"}`}>
-                            Your car Our care
-                        </span>
-                    )}
+                    {showTagline && <span className="brand-tagline">Your car. Our care.</span>}
                 </span>
             )}
         </Link>
@@ -70,18 +66,32 @@ function GuestAccount({ mobile = false }) {
     const { pathname } = useLocation();
     if (phase === "loading") return null;
 
+    if (user && !mobile) {
+        return (
+            <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                    <Button variant="outline" aria-label="Account menu"><CircleUserRound size={18} /><span className="max-w-28 truncate">{user.name}</span><ChevronDown size={15} /></Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                    <DropdownMenu.Content align="end" sideOffset={8} className="menu-popover">
+                        <DropdownMenu.Item asChild><Link className="menu-item" to={`/${user.role}`}><LayoutDashboard size={16} /> Dashboard</Link></DropdownMenu.Item>
+                        <DropdownMenu.Item asChild><Link className="menu-item" to={user.role === "admin" ? "/admin/settings" : `/${user.role}/profile`}>
+                            <UserRound size={16} /> {user.role === "admin" ? "Settings" : "Profile"}
+                        </Link></DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+        );
+    }
+
     const actions = user ? [[`/${user.role}`, "Dashboard", "primary"]] :
-        [["/login", "Login", "ghost"], ["/register", "Register", "primary"]];
+        [["/login", "Sign In", "outline"], ["/register", "Register", "primary"]];
     return actions.map(([to, label, variant]) => {
-        const isCurrent = pathname === to;
         const button = (
-            <Button key={to} asChild variant={variant}
-                className={[
-                    mobile ? "w-full" : undefined,
-                    isCurrent && variant === "ghost" ? "bg-muted text-primary" : undefined
-                ].filter(Boolean).join(" ") || undefined}>
-                <Link to={to} aria-current={isCurrent ? "page" : undefined}>
-                    {label}{variant === "primary" && <ArrowRight size={16} aria-hidden="true" />}
+            <Button key={to} asChild variant={variant}>
+                <Link to={to} aria-current={pathname === to ? "page" : undefined}>
+                    {variant === "outline" && <UserRound size={17} aria-hidden="true" />}
+                    {label}{variant === "primary" && <ArrowRight size={17} aria-hidden="true" />}
                 </Link>
             </Button>
         );
@@ -90,6 +100,13 @@ function GuestAccount({ mobile = false }) {
 }
 
 function SiteHeader() {
+    const [scrolled, setScrolled] = useState(false);
+    useEffect(() => {
+        const onScroll = () => setScrolled(window.scrollY > 8);
+        onScroll();
+        window.addEventListener("scroll", onScroll, { passive: true });
+        return () => window.removeEventListener("scroll", onScroll);
+    }, []);
     const [menuOpen, setMenuOpen] = useState(false);
     const { pathname } = useLocation();
     const [activeSection, setActiveSection] = useState("home");
@@ -152,23 +169,23 @@ function SiteHeader() {
     };
 
     return (
-        <header id="site-header" tabIndex={-1} className="sticky top-0 z-40 border-b border-border bg-card shadow-xs">
-            <div className="wrap flex min-h-[4.5rem] min-w-0 items-center justify-between gap-3">
-                <Brand />
+        <header id="site-header" tabIndex={-1} data-scrolled={scrolled} className="site-header sticky top-0 z-40">
+            <div className="header-row wrap flex min-w-0 items-center justify-between gap-2" data-aos="fade-down" data-aos-duration="500">
+                <Brand showTagline={false} />
                 <nav aria-label="Main navigation" className="hidden items-center lg:flex">
                     <GuestLinks activeSection={activeSection} onSelectSection={scrollToSection} />
                 </nav>
-                <div className="hidden min-w-39 items-center justify-end gap-1 lg:flex"><GuestAccount /></div>
+                <div className="header-actions hidden items-center justify-end gap-3 lg:flex"><GuestAccount /></div>
                 <div className="lg:hidden">
                     <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
                         <Dialog.Trigger asChild>
-                            <Button variant="outline" type="button" aria-label="Open menu" className="gap-2 px-3">
-                                <Menu size={19} aria-hidden="true" /><span className="hidden min-[330px]:inline">Menu</span>
+                            <Button variant="ghost" type="button" aria-label="Open menu" className="hamburger">
+                                <span aria-hidden="true" />
                             </Button>
                         </Dialog.Trigger>
                         <Dialog.Portal>
-                            <Dialog.Overlay className="guest-menu-overlay fixed inset-0 z-50 bg-[#142640]/55" />
-                            <Dialog.Content className="guest-menu-panel fixed inset-y-0 right-0 z-60 flex w-[min(100%,22rem)] flex-col overflow-y-auto border-l border-border bg-card p-5 shadow-xl">
+                            <Dialog.Overlay className="guest-menu-overlay fixed inset-0 z-50 bg-navy-dark/55" />
+                            <Dialog.Content className="guest-menu-panel fixed inset-y-0 right-0 z-60 flex w-[min(92%,22rem)] flex-col overflow-y-auto border-l border-border bg-card p-5 shadow-xl">
                                 <div className="mb-4 flex items-center justify-between border-b border-border pb-4">
                                     <Dialog.Title className="font-semibold">CarSarthi menu</Dialog.Title>
                                     <Dialog.Close asChild><Button type="button" variant="ghost" aria-label="Close menu"><X size={20} aria-hidden="true" /></Button></Dialog.Close>
@@ -189,27 +206,29 @@ function SiteHeader() {
 
 export function SiteFooter() {
     return (
-        <footer className="bg-[#142640] text-white">
-            <div className="wrap grid gap-x-6 gap-y-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.25fr_1fr_1fr_auto]">
+        <footer className="site-footer bg-navy-dark text-white">
+            <div className="wrap grid gap-x-6 gap-y-8 py-12 sm:grid-cols-2 lg:grid-cols-[1.2fr_.8fr_1fr_1.2fr]" data-aos="fade-up" data-aos-duration="600">
                 <div>
-                    <Brand inverted className="focus-visible:outline-white" />
-                    <p className="mt-3 max-w-xs text-sm text-[#c9d9f0]">Your car Our care · Doorstep vehicle inspection and service.</p>
+                    <Brand inverted />
+                    <p className="mt-4 max-w-60 text-sm leading-relaxed text-inverse">Doorstep vehicle inspection and service in Mumbai.</p>
                 </div>
                 <div>
-                    <h2 className="mb-3 text-sm font-semibold">Explore</h2>
-                    <ul className="grid gap-2.5 text-sm text-[#c9d9f0]">
-                        {links.slice(1).map(([to, label]) => <li key={to}><Link className="hover:text-white hover:underline focus-visible:outline-white" to={to}>{label}</Link></li>)}
+                    <h2>Explore</h2>
+                    <ul>{links.slice(1).map(([to, label]) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul>
+                </div>
+                <div>
+                    <h2>Policies</h2>
+                    <ul>{policyLinks.map(([to, label]) => <li key={to}><Link to={to}>{label}</Link></li>)}</ul>
+                </div>
+                <div>
+                    <h2>Contact Us</h2>
+                    <ul>
+                        <li><a href="tel:+917992158647"><Phone /> +91 79921 58647</a></li>
+                        <li><a href="mailto:jmdautogarage@gmail.com"><Mail /> jmdautogarage@gmail.com</a></li>
+                        <li><Link to="/#contact"><MapPin /> Marol, Andheri East, Mumbai</Link></li>
                     </ul>
-                </div>
-                <div>
-                    <h2 className="mb-3 text-sm font-semibold">Policies</h2>
-                    <ul className="grid gap-2.5 text-sm text-[#c9d9f0]">
-                        {policyLinks.map(([to, label]) => <li key={to}><Link className="hover:text-white hover:underline focus-visible:outline-white" to={to}>{label}</Link></li>)}
-                    </ul>
-                </div>
-                <div>
-                    <a href="#site-top" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 px-3 text-sm font-medium hover:bg-white/10 focus-visible:outline-white">
-                        <ArrowUp size={15} aria-hidden="true" /> Back to top
+                    <a href="#site-top" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 px-4 text-sm font-medium hover:bg-white/10">
+                        Back to top <ArrowUp size={16} aria-hidden="true" />
                     </a>
                 </div>
             </div>
@@ -231,9 +250,9 @@ export function SiteShell() {
 export function AuthLayout() {
     const { pathname } = useLocation();
     return (
-        <section className="grid min-h-[calc(100vh-4.5rem)] w-full lg:grid-cols-2">
+        <section className="auth-layout grid w-full lg:grid-cols-2">
             <AuthShowcasePanel pathname={pathname} />
-            <div className="flex flex-col justify-center bg-card px-5 py-10 sm:px-10 lg:px-16">
+            <div className="auth-form flex min-w-0 flex-col justify-center bg-card px-5 py-10 sm:px-10 lg:px-16">
                 <div key={pathname} className="guest-enter mx-auto w-full max-w-md">
                     <Outlet />
                 </div>

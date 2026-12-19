@@ -2,7 +2,7 @@ import { useContext } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Slot } from "@radix-ui/react-slot";
 import { OTPInput, OTPInputContext } from "input-otp";
-import { AlertCircle, LoaderCircle, X } from "lucide-react";
+import { AlertCircle, Settings, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function Button({ asChild = false, variant = "primary", className, ...props }) {
@@ -40,16 +40,31 @@ export function InputOTPSlot({ index }) {
     );
 }
 
-export function Loading({ label = "Loading…" }) {
-    return <div className="loading" role="status"><LoaderCircle size={18} aria-hidden="true" />{label}</div>;
+export function Loading({ label = "Loading…", summary = false }) {
+    const status = <div className="loading" role="status"><Settings size={18} aria-hidden="true" />{label}</div>;
+    if (!summary) return status;
+    return (
+        <div className="grid gap-4">
+            {status}
+            <div aria-hidden="true" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {[0, 1, 2, 3].map((index) => (
+                    <div key={index} className="grid gap-4 rounded-xl border border-border bg-card p-5">
+                        <div className="skeleton h-4 w-2/3" />
+                        <div className="skeleton h-8 w-1/3" />
+                        <div className="skeleton h-3" />
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
 }
 
 const BADGE_STYLES = {
     neutral: "border-border bg-muted text-foreground",
-    success: "border-[#b7e2c7] bg-[#eefaf2] text-[#176439]",
-    warning: "border-[#f0d59b] bg-[#fff9ea] text-[#855800]",
-    danger: "border-[#ebc9ce] bg-[#fff6f7] text-destructive",
-    info: "border-[#bed6fa] bg-[#eef4fd] text-primary"
+    success: "border-success-border bg-success-soft text-success",
+    warning: "border-warning-border bg-warning-soft text-warning",
+    danger: "border-danger-border bg-danger-soft text-destructive",
+    info: "border-info-border bg-info-soft text-info"
 };
 
 export function Badge({ variant = "neutral", className, children }) {
@@ -61,7 +76,7 @@ export function Badge({ variant = "neutral", className, children }) {
 }
 
 export function Card({ className, children, ...props }) {
-    return <section className={cn("rounded-xl border border-border bg-card p-5 sm:p-6", className)} {...props}>{children}</section>;
+    return <section className={cn("surface rounded-xl border border-border bg-card p-5 sm:p-6", className)} {...props}>{children}</section>;
 }
 
 export function ErrorBanner({ message, onRetry }) {
@@ -76,8 +91,8 @@ export function ErrorBanner({ message, onRetry }) {
 
 export function EmptyState({ icon: Icon, title, description, action }) {
     return (
-        <div className="rounded-xl border border-dashed border-border bg-card px-6 py-10 text-center">
-            {Icon && <Icon size={24} className="mx-auto mb-3 text-muted-foreground" aria-hidden="true" />}
+        <div className="empty-state">
+            {Icon && <Icon size={24} aria-hidden="true" />}
             <h3 className="text-base font-semibold">{title}</h3>
             {description && <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p>}
             {action && <div className="mt-4 flex justify-center">{action}</div>}
@@ -86,10 +101,10 @@ export function EmptyState({ icon: Icon, title, description, action }) {
 }
 
 export function Modal({ open, onOpenChange, onCloseAutoFocus, title, description, size = "max-w-2xl", portalClassName, children }) {
-    const overlay = <Dialog.Overlay key="overlay" className="fixed inset-0 z-[1100] bg-[#11223d]/55 backdrop-blur-[1px]" />;
+    const overlay = <Dialog.Overlay key="overlay" className="fixed inset-0 z-[1100] bg-navy-dark/55 backdrop-blur-[1px]" />;
     const content = (
         <Dialog.Content key="content" onCloseAutoFocus={onCloseAutoFocus} className={cn(
-            "fixed left-1/2 top-1/2 z-[1100] max-h-[90vh] w-[min(94vw,100%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-2xl sm:p-6",
+            "modal-panel fixed left-1/2 top-1/2 z-[1100] max-h-[90dvh] w-[min(94vw,100%)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-2xl sm:p-6",
             size
         )}>
             <div className="modal-chrome-header mb-4 flex items-start justify-between gap-4 border-b border-border pb-3">

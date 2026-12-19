@@ -37,9 +37,9 @@ export function ContactEnquiryForm() {
     };
 
     return (
-        <Card className="max-w-2xl">
-            <form className="grid gap-4" onSubmit={submit}>
-                <fieldset disabled={sending} className="min-w-0 grid gap-4">
+        <Card className="grid content-center">
+            <form className="grid gap-5" onSubmit={submit}>
+                <fieldset disabled={sending} className="min-w-0 grid gap-5">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="field">
                             <label htmlFor="enquiry-name">Name<RequiredMark /></label>
@@ -63,7 +63,7 @@ export function ContactEnquiryForm() {
                         <label htmlFor="enquiry-message">Your message<RequiredMark /></label>
                         <Textarea id="enquiry-message" name="message" required maxLength={2500} rows={5} />
                     </div>
-                    <Button type="submit" className="justify-self-start">
+                    <Button type="submit" className="sm:justify-self-start">
                         <Send size={16} aria-hidden="true" /> {sending ? "Sending…" : "Send enquiry"}
                     </Button>
                 </fieldset>

@@ -359,7 +359,7 @@ export function AdminVehiclesPage() {
                                         <Button type="button" className="min-h-9 px-3 text-xs" onClick={() => openAcceptSuggestion(item)}>
                                             <Check size={14} /> Accept &amp; Add Car
                                         </Button>
-                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-[#ebc9ce]"
+                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-danger-border"
                                             onClick={() => void dismissSuggestion(item.id)}>
                                             <X size={14} /> Dismiss
                                         </Button>

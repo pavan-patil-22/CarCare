@@ -38,10 +38,10 @@ const drawCoverage = (map, lat, lng, radiusKm) => {
     const options = { interactive: false, smoothFactor: 0 };
     const global = distance >= Math.PI;
     const outside = global ? null : L.polygon([world, ring], {
-        ...options, stroke: false, fillColor: "#ef4444", fillOpacity: 0.16, fillRule: "evenodd", className: "coverage-outside"
+        ...options, stroke: false, fillColor: "var(--danger)", fillOpacity: 0.16, fillRule: "evenodd", className: "coverage-outside"
     }).addTo(map);
     const area = L.polygon(global ? world : ring, {
-        ...options, color: "#047857", weight: 2.5, fillColor: "#10b981", fillOpacity: 0.2,
+        ...options, color: "var(--success)", weight: 2.5, fillColor: "var(--success)", fillOpacity: 0.2,
         className: "coverage-area"
     }).addTo(map);
     const fit = () => map.fitBounds(global ? [[-85, lng - 180], [85, lng + 180]] : area.getBounds(),
@@ -76,8 +76,8 @@ const makePinIcon = (color, label) =>
     L.divIcon({
         className: "carsarthi-map-pin",
         html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
-            <span style="background:${color};color:#fff;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);">${label}</span>
-            <span style="width:12px;height:12px;border-radius:999px;background:${color};border:2px solid #fff;margin-top:2px;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></span>
+            <span style="background:${color};color:var(--text-white);font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.28);">${label}</span>
+            <span style="width:12px;height:12px;border-radius:999px;background:${color};border:2px solid var(--text-white);margin-top:2px;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></span>
         </div>`,
         iconSize: [0, 0],
         iconAnchor: [0, -6]
@@ -150,7 +150,7 @@ export function LocationPickerMap({
 
         const marker = L.marker([lat, lng], {
             draggable: !readOnly,
-            icon: makePinIcon("#2157ad", primaryLabel),
+            icon: makePinIcon("var(--primary)", primaryLabel),
             title: primaryLabel
         });
 
@@ -208,11 +208,11 @@ export function LocationPickerMap({
 
         if (hasValidSecondary) {
             const sec = L.marker([secLat, secLng], {
-                icon: makePinIcon("#176439", secondaryLabel)
+                icon: makePinIcon("var(--success)", secondaryLabel)
             }).addTo(map);
             secondaryMarkerRef.current = sec;
             lineRef.current = L.polyline([[lat, lng], [secLat, secLng]], {
-                color: "#2157ad",
+                color: "var(--primary)",
                 dashArray: "6 6",
                 weight: 2.5
             }).addTo(map);

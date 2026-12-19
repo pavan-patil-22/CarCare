@@ -68,7 +68,7 @@ export function BookingPackageDetails({ service, vehicle = null, hidePrices = fa
                                     </li>
                                 ))}
                                 {!hidePrices && pricing && pricing.discountAmount > 0 && (
-                                    <li className="flex items-center justify-between gap-2 bg-[#eefaf2] px-3 py-2 text-xs font-semibold text-[#176439]">
+                                    <li className="flex items-center justify-between gap-2 bg-success-soft px-3 py-2 text-xs font-semibold text-success">
                                         <span>Package Discount (excludes extra inspector parts)</span>
                                         <span>−{formatCurrency(pricing.discountAmount, service.currency)}</span>
                                     </li>

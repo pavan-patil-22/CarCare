@@ -322,7 +322,7 @@ export function AdminHistoryPage({ mode = "requests" }) {
                                         <div className="mt-1 text-muted-foreground">Completed {formatDate(item.completedAt, true)}</div>
                                     )}
                                     {item.invoice ? (
-                                        <div className="mt-2 rounded border border-[#b7e2c7] bg-[#eefaf2] p-2 text-[#176439]">
+                                        <div className="mt-2 rounded border border-success-border bg-success-soft p-2 text-success">
                                             <div className="font-semibold">
                                                 Bill {item.invoice.invoiceNumber}: {formatCurrency(item.invoice.totalAmount, item.invoice.currency)}
                                             </div>

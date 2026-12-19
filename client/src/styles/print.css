@@ -1,0 +1,35 @@
+@media print {
+    html body.invoice-modal-open {
+        overflow: visible !important;
+        margin: 0 !important;
+    }
+    body.invoice-modal-open > :not(.invoice-print-portal),
+    .invoice-print-portal > :not([role="dialog"]),
+    .invoice-print-portal .no-print,
+    .invoice-print-portal .modal-chrome-header {
+        display: none !important;
+    }
+    .invoice-print-portal [role="dialog"] {
+        position: static !important;
+        inset: auto !important;
+        translate: none !important;
+        transform: none !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        max-height: none !important;
+        overflow: visible !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        background: var(--background) !important;
+    }
+    .invoice-print-portal .invoice-sheet {
+        overflow: visible !important;
+        border: 1px solid var(--border-default) !important;
+        box-shadow: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .invoice-print-portal .invoice-sheet .overflow-x-auto { overflow: visible !important; }
+    .invoice-print-portal .invoice-sheet tr { break-inside: avoid; }
+}

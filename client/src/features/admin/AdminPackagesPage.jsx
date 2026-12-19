@@ -385,7 +385,7 @@ export function AdminPackagesPage() {
                                             <Button type="button" variant="outline" className="min-h-9 px-3 text-xs" onClick={() => void togglePackageStatus(pkg)}>
                                                 <Power size={13} /> {pkg.isActive ? "Deactivate" : "Activate"}
                                             </Button>
-                                            <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs text-destructive border-[#ebc9ce]"
+                                            <Button type="button" variant="outline" className="min-h-9 px-2.5 text-xs text-destructive border-danger-border"
                                                 aria-label={`Delete ${pkg.name}`}
                                                 onClick={() => setDeleteModal({ open: true, pkg, busy: false })}>
                                                 <Trash2 size={13} />
@@ -575,7 +575,7 @@ export function AdminPackagesPage() {
                                 return (
                                     <label
                                         key={val}
-                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${isChecked ? "border-primary bg-[#f2f6ff] text-primary" : "border-border bg-muted/40"}`}
+                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${isChecked ? "border-primary bg-ivory text-primary" : "border-border bg-muted/40"}`}
                                     >
                                         <input
                                             type="radio"

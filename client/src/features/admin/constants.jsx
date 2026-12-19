@@ -107,7 +107,7 @@ export function ConfirmActionModal({
                 <div className="flex flex-wrap justify-end gap-2">
                     <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
                     <Button type="submit" disabled={busy}
-                        className={destructive ? "bg-destructive text-white hover:bg-[#871b25]" : undefined}>
+                        className={destructive ? "bg-destructive text-white hover:bg-destructive/90" : undefined}>
                         {busy ? "Processing…" : confirmLabel}
                     </Button>
                 </div>

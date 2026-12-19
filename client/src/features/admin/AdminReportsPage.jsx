@@ -197,10 +197,10 @@ export function AdminReportsPage() {
                         <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
                             <Printer className="size-4" /> Print Report
                         </Button>
-                        <Button type="button" variant="outline" size="sm" loading={downloadingExcel} onClick={() => void downloadExcel()}>
+                        <Button type="button" variant="outline" size="sm" aria-busy={downloadingExcel} onClick={() => void downloadExcel()}>
                             <FileSpreadsheet className="size-4" /> Export Excel
                         </Button>
-                        <Button type="button" size="sm" loading={downloadingPdf} onClick={() => void downloadPdf()}>
+                        <Button type="button" size="sm" aria-busy={downloadingPdf} onClick={() => void downloadPdf()}>
                             <Download className="size-4" /> Download PDF Report
                         </Button>
                     </div>

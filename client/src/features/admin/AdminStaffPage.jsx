@@ -582,7 +582,7 @@ export function AdminStaffPage({ role }) {
                                                 <Mail size={14} /> Resend invite
                                             </Button>
                                             {s.invitationStatus === "pending" && (
-                                                <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-[#ebc9ce]"
+                                                <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-danger-border"
                                                     onClick={() => setConfirmModal({ open: true, action: "revoke", staff: s, busy: false })}>
                                                     Revoke invite
                                                 </Button>
@@ -590,7 +590,7 @@ export function AdminStaffPage({ role }) {
                                         </>
                                     )}
                                     {s.status === "active" && (
-                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-[#ebc9ce]"
+                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-danger-border"
                                             onClick={() => setConfirmModal({ open: true, action: "suspend", staff: s, busy: false })}>
                                             <ShieldOff size={14} /> Suspend
                                         </Button>
@@ -638,11 +638,11 @@ export function AdminStaffPage({ role }) {
                                     })()}
                                 </div>
                                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                                    <div className="rounded-lg border border-[#b7e2c7] bg-[#eefaf2] px-3 py-2.5 text-center">
-                                        <div className="text-xl font-bold text-[#176439] tabular-nums">{s.performance?.acceptedCount ?? 0}</div>
-                                        <div className="text-[11px] font-semibold text-[#176439]">Accepted</div>
+                                    <div className="rounded-lg border border-success-border bg-success-soft px-3 py-2.5 text-center">
+                                        <div className="text-xl font-bold text-success tabular-nums">{s.performance?.acceptedCount ?? 0}</div>
+                                        <div className="text-[11px] font-semibold text-success">Accepted</div>
                                     </div>
-                                    <div className={`rounded-lg border px-3 py-2.5 text-center ${(s.performance?.rejectedCount ?? 0) > 0 ? "border-[#ebc9ce] bg-[#fff6f7]" : "border-border bg-muted/40"}`}>
+                                    <div className={`rounded-lg border px-3 py-2.5 text-center ${(s.performance?.rejectedCount ?? 0) > 0 ? "border-danger-border bg-danger-soft" : "border-border bg-muted/40"}`}>
                                         <div className={`text-xl font-bold tabular-nums ${(s.performance?.rejectedCount ?? 0) > 0 ? "text-destructive" : "text-foreground"}`}>{s.performance?.rejectedCount ?? 0}</div>
                                         <div className="text-[11px] font-semibold text-muted-foreground">Rejected</div>
                                     </div>

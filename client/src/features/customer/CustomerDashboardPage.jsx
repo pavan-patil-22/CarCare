@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-    AlertCircle, ArrowRight, CalendarDays, CarFront, CheckCircle2, ClipboardList, FileText, KeyRound, Receipt, RefreshCw, Wrench
+    AlertCircle, ArrowRight, CalendarDays, CarFront, ClipboardList, FileText, KeyRound, Receipt, RefreshCw, Wrench
 } from "lucide-react";
 import { BarChartCard, DonutChartCard } from "@/components/DashboardCharts";
 import { DashboardFilterBar } from "@/components/DashboardFilterBar";
@@ -18,13 +18,13 @@ import { formatInspectionDate, formatInspectionWindow } from "./bookingSchedule"
 
 function MetricTile({ title, value, subtitle, icon: Icon, to, linkLabel = "View" }) {
     return (
-        <Card className="flex flex-col justify-between gap-3">
+        <Card className="metric-panel flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-3">
                 <div>
                     <p className="text-sm font-medium text-muted-foreground">{title}</p>
                     <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
                 </div>
-                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#eef4fd] text-primary">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gold-soft text-primary">
                     <Icon size={20} aria-hidden="true" />
                 </span>
             </div>
@@ -163,24 +163,24 @@ export function CustomerDashboardPage() {
     const hasActiveFilters = Boolean(filters.period !== "all" || filters.q || filters.stage || filters.vehicleId);
 
     const statusSegments = [
-        { label: "Inspector Stage", value: activeInspection.length, color: "#2157ad" },
-        { label: "Approval Needed", value: awaitingApproval.length, color: "#d97706" },
-        { label: "Technician Stage", value: activeTech.length, color: "#0ea5e9" },
-        { label: "Completed", value: completed.length, color: "#176439" },
-        { label: "Closed / Declined", value: closedOther.length, color: "#64748b" }
+        { label: "Inspector Stage", value: activeInspection.length, color: "var(--primary)" },
+        { label: "Approval Needed", value: awaitingApproval.length, color: "var(--accent)" },
+        { label: "Technician Stage", value: activeTech.length, color: "var(--info)" },
+        { label: "Completed", value: completed.length, color: "var(--success)" },
+        { label: "Closed / Declined", value: closedOther.length, color: "var(--text-muted)" }
     ];
 
     const recentInvoiceBars = filteredInvoices.slice(0, 6).reverse().map((inv) => ({
         label: inv.invoiceNumber.replace("CC-INV-", "#"),
         value: Number(inv.totalAmount || 0),
-        color: "#2157ad",
+        color: "var(--primary)",
         hint: `${inv.invoiceNumber}: ${formatCurrency(inv.totalAmount, inv.currency)}`
     }));
 
     return (
         <div className="grid gap-6">
             {/* Hero Welcome Bar */}
-            <Card className="flex flex-wrap items-center justify-between gap-4">
+            <Card className="welcome-panel flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h2 className="text-xl font-semibold">Welcome, {user.name}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -201,7 +201,7 @@ export function CustomerDashboardPage() {
             <ErrorBanner message={error} onRetry={() => void load()} />
 
             {loading ? (
-                <Loading label="Loading your garage & booking dashboard…" />
+                <Loading summary label="Loading your garage & booking dashboard…" />
             ) : (
                 <>
                     <DashboardFilterBar
@@ -286,9 +286,9 @@ export function CustomerDashboardPage() {
                     {(awaitingApproval.length > 0 || activeOtpBookings.length > 0) && (
                         <div className="grid gap-4 lg:grid-cols-2">
                             {awaitingApproval.map((b) => (
-                                <Card key={`app-${b.id}`} className="flex flex-wrap items-center justify-between gap-3 border-[#f0d59b] bg-[#fffaf0]">
+                                <Card key={`app-${b.id}`} className="flex flex-wrap items-center justify-between gap-3 border-warning-border bg-warning-soft">
                                     <div className="grid gap-1 text-sm">
-                                        <div className="flex items-center gap-2 font-semibold text-[#855800]">
+                                        <div className="flex items-center gap-2 font-semibold text-warning">
                                             <AlertCircle size={16} /> Quotation Approval Required · {b.bookingReference}
                                         </div>
                                         <p className="text-xs text-muted-foreground">
@@ -308,7 +308,7 @@ export function CustomerDashboardPage() {
                                 const code = b.inspectionOtp || b.serviceOtp;
                                 const isTech = Boolean(b.serviceOtp);
                                 return (
-                                    <Card key={`otp-${b.id}`} className="flex flex-wrap items-center justify-between gap-3 border-[#bed6fa] bg-[#eef4fd]">
+                                    <Card key={`otp-${b.id}`} className="flex flex-wrap items-center justify-between gap-3 border-gold-border bg-gold-soft">
                                         <div className="flex items-center gap-2.5 text-sm">
                                             <KeyRound size={18} className="shrink-0 text-primary" aria-hidden="true" />
                                             <div>
@@ -320,7 +320,7 @@ export function CustomerDashboardPage() {
                                                 </div>
                                             </div>
                                         </div>
-                                        <span className="rounded-lg border border-[#bed6fa] bg-white px-3 py-1 font-mono text-lg font-bold tracking-[0.2em] text-primary">
+                                        <span className="rounded-lg border border-gold-border bg-white px-3 py-1 font-mono text-lg font-bold tracking-[0.2em] text-primary">
                                             {code}
                                         </span>
                                     </Card>

@@ -36,7 +36,7 @@ function StaffMiniAvatar({ staff, fallbackIcon: Icon }) {
         return <img src={staff.profilePhotoUrl} alt={staff.name} className="size-10 shrink-0 rounded-full border border-border object-cover" />;
     }
     return (
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#eef4fd] text-primary">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gold-soft text-primary">
             <Icon size={18} aria-hidden="true" />
         </span>
     );
@@ -187,7 +187,7 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
                                         {activeInspector.assignedAt ? formatDate(activeInspector.assignedAt, true) : "—"}
                                     </div>
                                     {pendingInspector?.expiresAt && (
-                                        <div className="text-[#855800]">
+                                        <div className="text-warning">
                                             <strong>Accept Before:</strong> {formatDate(pendingInspector.expiresAt, true)}
                                         </div>
                                     )}
@@ -278,7 +278,7 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
                                         {activeTechnician.assignedAt ? formatDate(activeTechnician.assignedAt, true) : "—"}
                                     </div>
                                     {pendingTechnician?.expiresAt && (
-                                        <div className="text-[#855800]">
+                                        <div className="text-warning">
                                             <strong>Accept Before:</strong> {formatDate(pendingTechnician.expiresAt, true)}
                                         </div>
                                     )}
@@ -295,7 +295,7 @@ function CaseDetailModal({ open, onOpenChange, item, initialFocus = "all", onVie
                         )}
 
                         {item.completedAt && (
-                            <div className="rounded-lg border border-[#b7e2c7] bg-[#eefaf2] p-3 text-xs text-[#176439]">
+                            <div className="rounded-lg border border-success-border bg-success-soft p-3 text-xs text-success">
                                 <strong>Completed:</strong> {formatDate(item.completedAt, true)}
                                 {item.serviceNotes && <p className="mt-1">Service notes: {item.serviceNotes}</p>}
                             </div>
@@ -427,7 +427,7 @@ export function AdminAssignmentsPage() {
                         <p className="text-xs font-medium text-muted-foreground">Non-Completed (Active)</p>
                         <p className="mt-1 text-2xl font-bold tabular-nums">{summary.active}</p>
                     </div>
-                    <span className="grid size-10 place-items-center rounded-lg bg-[#fff9ea] text-[#855800]">
+                    <span className="grid size-10 place-items-center rounded-lg bg-warning-soft text-warning">
                         <Clock size={19} aria-hidden="true" />
                     </span>
                 </Card>
@@ -436,7 +436,7 @@ export function AdminAssignmentsPage() {
                         <p className="text-xs font-medium text-muted-foreground">Inspector Stage</p>
                         <p className="mt-1 text-2xl font-bold tabular-nums">{summary.withInspector}</p>
                     </div>
-                    <span className="grid size-10 place-items-center rounded-lg bg-[#eef4fd] text-primary">
+                    <span className="grid size-10 place-items-center rounded-lg bg-gold-soft text-primary">
                         <UserCheck size={19} aria-hidden="true" />
                     </span>
                 </Card>
@@ -445,7 +445,7 @@ export function AdminAssignmentsPage() {
                         <p className="text-xs font-medium text-muted-foreground">Approval &amp; Technician</p>
                         <p className="mt-1 text-2xl font-bold tabular-nums">{summary.awaitingApproval + summary.withTechnician}</p>
                     </div>
-                    <span className="grid size-10 place-items-center rounded-lg bg-[#eef4fd] text-primary">
+                    <span className="grid size-10 place-items-center rounded-lg bg-gold-soft text-primary">
                         <Wrench size={19} aria-hidden="true" />
                     </span>
                 </Card>
@@ -455,7 +455,7 @@ export function AdminAssignmentsPage() {
                         <p className="mt-1 text-2xl font-bold tabular-nums">{summary.total}</p>
                         <p className="text-[11px] text-muted-foreground">{summary.completed} completed</p>
                     </div>
-                    <span className="grid size-10 place-items-center rounded-lg bg-[#eefaf2] text-[#176439]">
+                    <span className="grid size-10 place-items-center rounded-lg bg-success-soft text-success">
                         <CheckCircle2 size={19} aria-hidden="true" />
                     </span>
                 </Card>
@@ -684,7 +684,7 @@ export function AdminAssignmentsPage() {
                                             {shownInsp ? (
                                                 <div className="grid gap-1.5">
                                                     {!insp && pendingInsp && (
-                                                        <div className="rounded-lg border border-[#f0d59b] bg-[#fff9ea] px-2.5 py-1.5 text-[11px] font-medium text-[#855800]">
+                                                        <div className="rounded-lg border border-warning-border bg-warning-soft px-2.5 py-1.5 text-[11px] font-medium text-warning">
                                                             Assigned / offered — awaiting acceptance{pendingInsp.expiresAt ? ` (expires ${formatDate(pendingInsp.expiresAt, true)})` : ""}
                                                         </div>
                                                     )}
@@ -708,7 +708,7 @@ export function AdminAssignmentsPage() {
                                                     )}
                                                     {(shownInsp.yearsOfExperience !== undefined || shownInsp.skills?.length > 0) && (
                                                         <div className="text-muted-foreground">
-                                                            <ShieldCheck size={12} className="mr-1 inline text-[#176439]" />
+                                                            <ShieldCheck size={12} className="mr-1 inline text-success" />
                                                             {shownInsp.yearsOfExperience ?? 0} yr(s) exp · {shownInsp.skills?.slice(0, 3).join(", ") || "General"}
                                                         </div>
                                                     )}
@@ -758,7 +758,7 @@ export function AdminAssignmentsPage() {
                                             </div>
 
                                             {rejectedTechOffer && (
-                                                <div className="rounded-lg border border-[#ebc9ce] bg-[#fff5f6] px-2.5 py-1.5 text-[11px] font-medium text-destructive">
+                                                <div className="rounded-lg border border-danger-border bg-danger-soft px-2.5 py-1.5 text-[11px] font-medium text-destructive">
                                                     Rejected by {rejectedTechOffer.staffName || "Technician"}
                                                     {rejectedTechOffer.rejectionReason ? ` — "${rejectedTechOffer.rejectionReason}"` : ""} · Reassign recommended
                                                 </div>
@@ -767,12 +767,12 @@ export function AdminAssignmentsPage() {
                                             {shownTech ? (
                                                 <div className="grid gap-1.5">
                                                     {!tech && pendingTech && (
-                                                        <div className="rounded-lg border border-[#f0d59b] bg-[#fff9ea] px-2.5 py-1.5 text-[11px] font-medium text-[#855800]">
+                                                        <div className="rounded-lg border border-warning-border bg-warning-soft px-2.5 py-1.5 text-[11px] font-medium text-warning">
                                                             Assigned / offered — awaiting acceptance{pendingTech.expiresAt ? ` (expires ${formatDate(pendingTech.expiresAt, true)})` : ""}
                                                         </div>
                                                     )}
                                                     {!tech && !pendingTech && item.preferredTechnician && (
-                                                        <div className="rounded-lg border border-[#bed6fa] bg-[#f4f8ff] px-2.5 py-1.5 text-[11px] font-medium text-primary">
+                                                        <div className="rounded-lg border border-gold-border bg-cream px-2.5 py-1.5 text-[11px] font-medium text-primary">
                                                             {item.technicianSelectionSource === "inspector"
                                                                 ? "Inspector chose this technician (dispatches after customer approval)."
                                                                 : "Admin pre-selected this technician."}
@@ -801,12 +801,12 @@ export function AdminAssignmentsPage() {
                                                     )}
                                                     {(shownTech.yearsOfExperience !== undefined || shownTech.skills?.length > 0) && (
                                                         <div className="text-muted-foreground">
-                                                            <ShieldCheck size={12} className="mr-1 inline text-[#176439]" />
+                                                            <ShieldCheck size={12} className="mr-1 inline text-success" />
                                                             {shownTech.yearsOfExperience ?? 0} yr(s) exp · {shownTech.skills?.slice(0, 3).join(", ") || "General"}
                                                         </div>
                                                     )}
                                                     {item.completedAt && (
-                                                        <div className="rounded border border-[#b7e2c7] bg-[#eefaf2] p-2 text-[#176439]">
+                                                        <div className="rounded border border-success-border bg-success-soft p-2 text-success">
                                                             Completed {formatDate(item.completedAt, true)}
                                                         </div>
                                                     )}

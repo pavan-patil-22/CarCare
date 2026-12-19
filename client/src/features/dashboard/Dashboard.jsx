@@ -34,9 +34,7 @@ function Sidebar({ role, items, close, compact = false }) {
         <nav aria-label={`${role} dashboard navigation`} className="grid gap-1">
             {items.map(([path, label, Icon]) => (
                 <NavLink key={label} end to={path ? `/${role}/${path}` : `/${role}`} onClick={close} title={compact ? label : undefined}
-                    className={({ isActive }) => `flex min-h-11 items-center rounded-lg text-sm font-semibold ${compact
-                        ? "justify-center" : "gap-2.5 px-3"} ${isActive
-                        ? "bg-[#e9f0fd] text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+                    className={`workspace-link flex min-h-11 items-center rounded-lg text-sm font-semibold ${compact ? "justify-center" : "gap-2.5 px-3"}`}>
                     <Icon size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
                     <span className={compact ? "sr-only" : "flex-1 truncate"}>{label}</span>
                 </NavLink>
@@ -102,7 +100,7 @@ function Actions({ user, role, alertState }) {
                                 </button>
                             )}
                             {role === "customer" && permission === "granted" && (
-                                <span className="text-[11px] font-medium text-[#176439]">Alerts on</span>
+                                <span className="text-[11px] font-medium text-success">Alerts on</span>
                             )}
                         </div>
                         {role !== "customer" ? (
@@ -185,21 +183,21 @@ export function DashboardLayout({ role, config }) {
     };
 
     return (
-        <div className={`min-h-screen lg:grid ${collapsed ? "lg:grid-cols-[4.5rem_minmax(0,1fr)]" : "lg:grid-cols-[15rem_minmax(0,1fr)]"}`}>
+        <div className={`workspace min-h-screen lg:grid ${collapsed ? "lg:grid-cols-[4.5rem_minmax(0,1fr)]" : "lg:grid-cols-[15rem_minmax(0,1fr)]"}`}>
             <a className="skip-link button button-primary" href="#dashboard-main">Skip to dashboard content</a>
-            <aside id="dashboard-sidebar" className="sticky top-0 hidden h-dvh self-start flex-col border-r border-border bg-card lg:flex">
-                <div className={`shrink-0 border-b border-border ${isBookService
+            <aside id="dashboard-sidebar" className="sticky top-0 hidden h-dvh self-start workspace-nav flex-col lg:flex">
+                <div className={`shrink-0 border-b border-white/15 ${isBookService
                     ? `flex h-[4.5rem] items-center ${collapsed ? "justify-center" : "px-4"}`
                     : `py-4 ${collapsed ? "flex justify-center" : "px-4"}`}`}>
-                    <Brand compact={collapsed} />
-                    {!collapsed && !isBookService && <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{config.label} workspace</p>}
+                    <Brand inverted compact={collapsed} />
+                    {!collapsed && !isBookService && <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-inverse">{config.label} workspace</p>}
                 </div>
                 <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-3 ${collapsed ? "px-2" : "px-4"}`}>
                     <Sidebar role={role} items={config.items} compact={collapsed} />
                 </div>
             </aside>
             <div className="min-w-0">
-                <header className="sticky top-0 z-30 border-b border-border bg-card">
+                <header className="workspace-header sticky top-0 z-30 border-b border-border bg-card">
                     <div className="mx-auto flex min-h-[4.5rem] max-w-7xl items-center justify-between gap-2 px-4 sm:px-7">
                         <div className="flex min-w-0 items-center gap-2">
                             <Button type="button" variant="ghost" className="hidden shrink-0 px-2.5 lg:inline-flex"
@@ -212,13 +210,14 @@ export function DashboardLayout({ role, config }) {
                                     <Dialog.Trigger asChild><Button variant="ghost" aria-label="Open dashboard menu"><Menu size={20} /></Button></Dialog.Trigger>
                                     <Dialog.Portal>
                                         <Dialog.Overlay className="drawer-overlay" />
-                                        <Dialog.Content className="drawer-panel">
-                                            <div className="mb-3 flex items-center justify-between border-b border-border pb-3">
+                                        <Dialog.Content className="drawer-panel workspace-nav">
+                                            <div className="mb-3 flex items-center justify-between border-b border-white/20 pb-3">
                                                 <Dialog.Title className="font-semibold">{config.label} workspace</Dialog.Title>
                                                 <Dialog.Close asChild><Button variant="ghost" aria-label="Close dashboard menu"><X size={20} /></Button></Dialog.Close>
                                             </div>
                                             <Dialog.Description className="sr-only">Navigate your CarSarthi dashboard.</Dialog.Description>
                                             <Sidebar role={role} items={config.items} close={() => setMobile(false)} />
+                                            <Brand inverted className="mt-6 border-t border-white/20 pt-5" />
                                         </Dialog.Content>
                                     </Dialog.Portal>
                                 </Dialog.Root>
@@ -235,7 +234,7 @@ export function DashboardLayout({ role, config }) {
                 </header>
                 <main id="dashboard-main" tabIndex={-1}
                     className={`mx-auto scroll-mt-20 px-4 py-8 sm:px-7 ${isBookService ? "max-w-[96rem]" : "max-w-7xl"}`}>
-                    <h1 className="section-title mb-5">{label}</h1>
+                    <h1 className="workspace-title mb-5">{label}</h1>
                     <Outlet key={pathname} />
                 </main>
             </div>

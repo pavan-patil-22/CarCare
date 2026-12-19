@@ -320,7 +320,7 @@ export function AdminPartsPage() {
                                 </div>
                                 {r.status === "pending" && (
                                     <div className="flex flex-wrap gap-2">
-                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-[#ebc9ce]"
+                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-danger-border"
                                             onClick={() => void dismissRequest(r.id)}>
                                             <X size={14} /> Dismiss
                                         </Button>
@@ -417,7 +417,7 @@ export function AdminPartsPage() {
                                             <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs" onClick={() => void toggleStatus(item)}>
                                                 <Power size={13} /> {item.isActive ? "Deactivate" : "Activate"}
                                             </Button>
-                                            <Button type="button" variant="outline" className="min-h-8 px-2 text-xs text-destructive border-[#ebc9ce]"
+                                            <Button type="button" variant="outline" className="min-h-8 px-2 text-xs text-destructive border-danger-border"
                                                 aria-label={`Delete ${item.name}`}
                                                 onClick={() => setDeleteModal({ open: true, item, busy: false })}>
                                                 <Trash2 size={13} />
@@ -481,7 +481,7 @@ export function AdminPartsPage() {
                         </div>
                     </div>
 
-                    <div className="grid gap-3 rounded-lg border border-[#bed6fa] bg-[#f4f8ff] p-3.5">
+                    <div className="grid gap-3 rounded-lg border border-gold-border bg-cream p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold">

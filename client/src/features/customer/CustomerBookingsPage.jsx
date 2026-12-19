@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-    CalendarDays, Check, CheckCircle2, ClipboardList, Download, FileText, KeyRound, MapPin, Phone, RefreshCw, ShieldCheck, UserCheck, Wrench, X
+    CalendarDays, Check, CheckCircle2, ClipboardList, FileText, KeyRound, MapPin, Phone, RefreshCw, ShieldCheck, UserCheck, Wrench, X
 } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import { InvoiceBillModal } from "@/components/InvoiceBillModal";
@@ -143,11 +143,11 @@ function BookingProgressFlow({ booking }) {
                     const isActive = step.state === "active";
                     const isRejected = step.state === "rejected";
                     const dotClass = isDone
-                        ? "border-[#176439] bg-[#176439] text-white"
+                        ? "border-success bg-success text-white"
                         : isActive
                             ? "border-primary bg-primary text-white"
                             : isRejected
-                                ? "border-[#b42336] bg-[#b42336] text-white"
+                                ? "border-destructive bg-destructive text-white"
                                 : "border-input bg-card text-muted-foreground";
                     const lineDone = isDone && idx < steps.length - 1;
                     return (
@@ -155,14 +155,14 @@ function BookingProgressFlow({ booking }) {
                             {idx < steps.length - 1 && (
                                 <div
                                     aria-hidden="true"
-                                    className={`hidden sm:block absolute left-1/2 top-4 h-0.5 w-full ${lineDone ? "bg-[#176439]" : "bg-border"}`}
+                                    className={`hidden sm:block absolute left-1/2 top-4 h-0.5 w-full ${lineDone ? "bg-success" : "bg-border"}`}
                                 />
                             )}
                             <span className={`relative z-10 grid size-8 shrink-0 place-items-center rounded-full border-2 text-xs font-bold ${dotClass}`}>
                                 {isDone ? <CheckCircle2 size={15} /> : isRejected ? <X size={15} /> : idx + 1}
                             </span>
                             <div className="min-w-0 sm:mt-2">
-                                <div className={`text-xs font-semibold ${isDone ? "text-[#176439]" : isActive ? "text-primary" : isRejected ? "text-destructive" : "text-muted-foreground"}`}>
+                                <div className={`text-xs font-semibold ${isDone ? "text-success" : isActive ? "text-primary" : isRejected ? "text-destructive" : "text-muted-foreground"}`}>
                                     {step.label}
                                 </div>
                                 <div className="truncate text-[11px] text-muted-foreground">{step.sub}</div>
@@ -177,7 +177,7 @@ function BookingProgressFlow({ booking }) {
 
 function StaffAssignedCard({ title, icon: Icon, staff, bookingLocation, otp, otpLabel, mapLabel }) {
     return (
-        <div className="grid gap-4 rounded-xl border border-[#b7e2c7] bg-[#f4fbf7] p-4">
+        <div className="grid gap-4 rounded-xl border border-success-border bg-success-soft p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                     {staff.profilePhotoUrl ? (
@@ -206,12 +206,12 @@ function StaffAssignedCard({ title, icon: Icon, staff, bookingLocation, otp, otp
             </div>
 
             {otp && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#bed6fa] bg-white px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gold-border bg-white px-4 py-3">
                     <div className="flex items-center gap-2 text-xs">
                         <KeyRound size={16} className="shrink-0 text-primary" aria-hidden="true" />
                         <span>{otpLabel}</span>
                     </div>
-                    <span className="rounded-md bg-[#eef4fd] px-3 py-1 font-mono text-lg font-bold tracking-[0.2em] text-primary">
+                    <span className="rounded-md bg-gold-soft px-3 py-1 font-mono text-lg font-bold tracking-[0.2em] text-primary">
                         {otp}
                     </span>
                 </div>
@@ -219,7 +219,7 @@ function StaffAssignedCard({ title, icon: Icon, staff, bookingLocation, otp, otp
 
             {staff.skills?.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <ShieldCheck size={14} className="text-[#176439]" aria-hidden="true" />
+                    <ShieldCheck size={14} className="text-success" aria-hidden="true" />
                     <span className="font-medium">Skills:</span>
                     {staff.skills.map((skill) => <Badge key={skill} variant="neutral">{skill}</Badge>)}
                 </div>
@@ -473,7 +473,7 @@ export function CustomerBookingsPage() {
                                             </div>
                                         )}
                                         {report.planModified && (
-                                            <div className="grid gap-2 rounded-lg border border-[#bed6fa] bg-[#f4f8ff] p-3 text-xs">
+                                            <div className="grid gap-2 rounded-lg border border-gold-border bg-cream p-3 text-xs">
                                                 <h4 className="font-semibold text-primary">Changes to your service plan</h4>
                                                 {report.retainedChecklistItems?.length > 0 && (
                                                     <div><strong className="text-foreground">Included package items:</strong> {report.retainedChecklistItems.join(", ")}</div>
@@ -530,7 +530,7 @@ export function CustomerBookingsPage() {
                                         </p>
 
                                         {b.status === "awaiting_customer_approval" && (
-                                            <div className="mt-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f5d38c] bg-[#fffaf0] p-3.5">
+                                            <div className="mt-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning-soft p-3.5">
                                                 <div className="text-xs">
                                                     <div className="font-semibold text-foreground">Customer approval required before technician dispatch</div>
                                                     <p className="text-muted-foreground">
@@ -541,7 +541,7 @@ export function CustomerBookingsPage() {
                                                     <Button
                                                         type="button"
                                                         variant="outline"
-                                                        className="border-[#ebc9ce] bg-white text-destructive"
+                                                        className="border-danger-border bg-white text-destructive"
                                                         disabled={approvingId === b.id}
                                                         onClick={() => setRejectModal({ open: true, booking: b, busy: false })}
                                                     >
@@ -588,13 +588,13 @@ export function CustomerBookingsPage() {
                                 )}
 
                                 {b.status === "completed" && (
-                                    <div className="grid gap-3 rounded-lg border border-[#b7e2c7] bg-[#eefaf2] px-4 py-3 text-sm text-[#176439]">
+                                    <div className="grid gap-3 rounded-lg border border-success-border bg-success-soft px-4 py-3 text-sm text-success">
                                         <div>
                                             <strong>Service completed</strong> on {formatDate(b.completedAt, true)}.
                                             {b.serviceNotes && <p className="mt-1 text-xs">Technician notes: {b.serviceNotes}</p>}
                                         </div>
                                         {b.invoice && (
-                                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#b7e2c7] bg-white px-3.5 py-2.5 text-foreground">
+                                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-border bg-white px-3.5 py-2.5 text-foreground">
                                                 <div className="text-xs">
                                                     <div className="flex flex-wrap items-center gap-2 font-semibold">
                                                         <span className="font-mono text-primary">{b.invoice.invoiceNumber}</span>
@@ -626,7 +626,7 @@ export function CustomerBookingsPage() {
                                         </Button>
                                     )}
                                     {!["cancelled", "completed", "quotation_rejected"].includes(b.status) && (
-                                        <Button type="button" variant="outline" className="text-destructive border-[#ebc9ce]"
+                                        <Button type="button" variant="outline" className="text-destructive border-danger-border"
                                             onClick={() => setCancelModal({ open: true, booking: b, busy: false })}>
                                             Cancel Booking
                                         </Button>

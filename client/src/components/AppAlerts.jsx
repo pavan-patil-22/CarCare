@@ -7,34 +7,34 @@ const appearances = {
     success: {
         title: "Success",
         Icon: CircleCheck,
-        tone: "bg-[#e3f6ea] text-[#176439] ring-4 ring-[#eefaf2]",
-        cardClass: "border-[#9fd9b6] bg-[#f7fdf9]",
-        titleClass: "text-[#176439]",
-        buttonClass: "bg-[#176439] text-white hover:bg-[#114f2c]"
+        tone: "bg-success-soft text-success ring-4 ring-success-soft",
+        cardClass: "border-success-border bg-success-soft",
+        titleClass: "text-success",
+        buttonClass: "bg-success text-white hover:bg-success/90"
     },
     error: {
         title: "Something went wrong",
         Icon: CircleAlert,
-        tone: "bg-[#fdebed] text-destructive ring-4 ring-[#fff6f7]",
-        cardClass: "border-[#ebc9ce] bg-[#fffafa]",
+        tone: "bg-danger-soft text-destructive ring-4 ring-danger-soft",
+        cardClass: "border-danger-border bg-danger-soft",
         titleClass: "text-destructive",
-        buttonClass: "bg-destructive text-white hover:bg-[#871b25]"
+        buttonClass: "bg-destructive text-white hover:bg-destructive/90"
     },
     warning: {
         title: "Warning",
         Icon: AlertTriangle,
-        tone: "bg-[#fff4dc] text-[#9a6200] ring-4 ring-[#fff9ea]",
-        cardClass: "border-[#f0d59b] bg-[#fffdf7]",
-        titleClass: "text-[#855800]",
-        buttonClass: "bg-[#b4690e] text-white hover:bg-[#91540a]"
+        tone: "bg-warning-soft text-warning ring-4 ring-warning-soft",
+        cardClass: "border-warning-border bg-warning-soft",
+        titleClass: "text-warning",
+        buttonClass: "bg-warning text-white hover:bg-warning/90"
     },
     info: {
         title: "Update",
         Icon: Info,
-        tone: "bg-[#e8f0fe] text-primary ring-4 ring-[#f2f6ff]",
-        cardClass: "border-[#bed6fa] bg-[#f8fbff]",
+        tone: "bg-info-soft text-primary ring-4 ring-ivory",
+        cardClass: "border-gold-border bg-info-soft",
         titleClass: "text-primary",
-        buttonClass: "bg-primary text-white hover:bg-[#154592]"
+        buttonClass: "bg-primary text-white hover:bg-navy-light"
     }
 };
 
@@ -74,7 +74,7 @@ export function AppAlerts() {
         <Dialog.Root open={Boolean(alert)} onOpenChange={(open) => { if (!open) dismiss(); }}>
             {alert && (
                 <Dialog.Portal>
-                    <Dialog.Overlay className="fixed inset-0 z-[1200] bg-[#142640]/70 backdrop-blur-sm" />
+                    <Dialog.Overlay className="fixed inset-0 z-[1200] bg-navy-dark/70 backdrop-blur-sm" />
                     <Dialog.Content
                         className="fixed inset-0 z-[1201] grid overflow-y-auto p-4 sm:p-8"
                         onOpenAutoFocus={(event) => {

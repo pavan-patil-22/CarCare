@@ -10,6 +10,16 @@ export default defineConfig(({ mode }) => {
     return {
         plugins: [react(), tailwindcss()],
         resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+        build: {
+            rollupOptions: {
+                output: {
+                    manualChunks: {
+                        react: ["react", "react-dom/client", "react-router-dom"],
+                        maps: ["leaflet"]
+                    }
+                }
+            }
+        },
         server: {
             port: 3000,
             proxy: { "/api": { target: proxyTarget, changeOrigin: true } }

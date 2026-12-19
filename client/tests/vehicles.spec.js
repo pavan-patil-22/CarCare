@@ -54,7 +54,7 @@ test("guests browse listed cars, customers request unlisted cars and manage thei
     await expect(guestPage.getByText("How CarSarthi Works")).toBeVisible();
     await guestPage.getByRole("button", { name: "Hyundai" }).click();
     await expect(guestPage.getByRole("button", { name: /Creta/ })).toBeVisible();
-    await guestPage.getByRole("tab", { name: "Review your quote" }).click();
+    await guestPage.getByRole("tab", { name: "Review and Approve Quotation" }).click();
     await expect(guestPage.getByText("Quote includes package, parts and labour")).toBeVisible();
     await guestPage.goto(carSarthi.origin + "/services");
     await expect(guestPage.getByText("Doorstep AC Gas Refill")).toBeVisible();

@@ -186,7 +186,7 @@ export function AdminEnquiriesPage() {
                             const [variant, label] = emailLabels[item.emailReply?.status] ?? ["info", "New"];
                             return (
                                 <button key={item.id} type="button" aria-pressed={active} disabled={sending} onClick={() => select(item.id)}
-                                    className={`min-w-0 rounded-lg border p-3 text-left ${active ? "border-primary bg-[#eef4fd]" : "border-border hover:bg-muted"}`}>
+                                    className={`min-w-0 rounded-lg border p-3 text-left ${active ? "border-primary bg-gold-soft" : "border-border hover:bg-muted"}`}>
                                     <span className="block break-words font-semibold">{item.subject}</span>
                                     <span className="mb-2 block break-words text-xs text-muted-foreground">{item.name} · {formatDate(item.createdAt)}</span>
                                     <Badge variant={variant}>{label}</Badge>

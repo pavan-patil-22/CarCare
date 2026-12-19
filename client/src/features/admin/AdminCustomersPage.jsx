@@ -209,7 +209,7 @@ export function AdminCustomersPage() {
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     {c.status === "active" && (
-                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-[#ebc9ce]"
+                                        <Button type="button" variant="outline" className="min-h-9 px-3 text-xs text-destructive border-danger-border"
                                             onClick={() => setConfirmModal({ open: true, action: "suspend", customer: c, busy: false })}>
                                             <ShieldOff size={14} /> Suspend
                                         </Button>

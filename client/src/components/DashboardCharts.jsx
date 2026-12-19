@@ -40,7 +40,7 @@ export function DonutChartCard({ title, subtitle, totalLabel = "Total", segments
                             cy="65"
                             r={radius}
                             fill="none"
-                            stroke="#e8edf5"
+                            stroke="var(--border-default)"
                             strokeWidth="16"
                         />
                         {arcs.map((arc) => (
@@ -120,7 +120,7 @@ export function BarChartCard({ title, subtitle, bars = [], emptyText = "No activ
                                         className="w-full max-w-12 rounded-t-md transition-all duration-500"
                                         style={{
                                             height: `${pct}%`,
-                                            backgroundColor: bar.color || "#2157ad",
+                                            backgroundColor: bar.color || "var(--primary)",
                                             opacity: val > 0 ? 1 : 0.25
                                         }}
                                         title={bar.hint || `${bar.label}: ${valueFormatter(val)}`}

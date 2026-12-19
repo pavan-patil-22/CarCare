@@ -49,12 +49,12 @@ export function DashboardFilterBar({
             </div>
 
             {(period === "date" || period === "month" || onQueryChange || selects.length > 0) && (
-                <div className="flex flex-wrap items-center gap-2.5 border-t border-border pt-3">
+                <div className="dashboard-fields flex flex-wrap items-center gap-2.5 border-t border-border pt-3">
                     {period === "date" && (
                         <Input
                             type="date"
                             aria-label="Filter by specific date"
-                            className="min-h-9 w-auto text-xs"
+                            className="min-h-11 w-auto text-sm"
                             value={date}
                             onChange={(e) => onDateChange?.(e.target.value)}
                         />
@@ -63,17 +63,17 @@ export function DashboardFilterBar({
                         <Input
                             type="month"
                             aria-label="Filter by specific month"
-                            className="min-h-9 w-auto text-xs"
+                            className="min-h-11 w-auto text-sm"
                             value={month}
                             onChange={(e) => onMonthChange?.(e.target.value)}
                         />
                     )}
                     {onQueryChange && (
                         <div className="relative min-w-[13rem] flex-1">
-                            <Search size={14} className="pointer-events-none absolute left-3 top-3 text-muted-foreground" aria-hidden="true" />
+                            <Search size={14} className="pointer-events-none absolute left-3 top-3.5 text-muted-foreground" aria-hidden="true" />
                             <Input
                                 aria-label={searchAriaLabel}
-                                className="min-h-9 pl-8 text-xs"
+                                className="min-h-11 pl-9 text-sm"
                                 placeholder={searchPlaceholder}
                                 value={q}
                                 onChange={(e) => onQueryChange(e.target.value)}
@@ -84,7 +84,7 @@ export function DashboardFilterBar({
                         <Select
                             key={sel.id}
                             aria-label={sel.ariaLabel || sel.label}
-                            className="min-h-9 w-auto min-w-[10.5rem] text-xs"
+                            className="min-h-11 w-auto min-w-[10.5rem] text-sm"
                             value={sel.value}
                             onChange={(e) => sel.onChange(e.target.value)}
                         >

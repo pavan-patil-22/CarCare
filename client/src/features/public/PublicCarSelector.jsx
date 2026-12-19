@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { CarFront, Check, Search } from "lucide-react";
+import { Car, CarFront, Check, Search } from "lucide-react";
 import { Badge, Button, Card, Input, RequiredMark } from "@/components/ui/primitives";
 
 const selectionStyle = (active) => active
-    ? "border-primary bg-[#eef4fd] text-primary shadow-sm ring-1 ring-primary/30"
-    : "border-border bg-card hover:border-primary/40 hover:bg-muted/40";
+    ? "border-primary bg-ivory text-primary shadow-sm ring-1 ring-primary/30"
+    : "border-border bg-card hover:border-gold-border hover:bg-cream";
 
 export function CarCatalogSelector({
     makes = [],
@@ -55,11 +55,11 @@ export function CarCatalogSelector({
         <div className="grid gap-4">
             {makes.length > 0 && (
                 <div className="relative">
-                    <Search size={15} className="pointer-events-none absolute left-3 top-3 text-muted-foreground" aria-hidden="true" />
+                    <Search size={15} className="pointer-events-none absolute left-3 top-3.5 text-muted-foreground" aria-hidden="true" />
                     <Input
                         type="search"
                         aria-label="Search car brand or model"
-                        className="min-h-9 pl-9 text-xs"
+                        className="pl-9 text-sm"
                         placeholder="Search car company or model…"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
@@ -70,7 +70,7 @@ export function CarCatalogSelector({
             {visibleMakes.length ? (
                 <div className="grid gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Select Brand (Company){required && <RequiredMark />}
+                        Select brand{required && <RequiredMark />}
                     </span>
                     <div className={`grid gap-2.5 ${columnsClass}`}>
                         {visibleMakes.map((make) => {
@@ -90,7 +90,7 @@ export function CarCatalogSelector({
                                     )}
                                     <div className="flex h-11 w-16 items-center justify-center rounded-lg border border-border/60 bg-white p-1">
                                         {make.logoUrl
-                                            ? <img src={make.logoUrl} alt="" className="h-full w-full object-contain" />
+                                            ? <img loading="lazy" decoding="async" src={make.logoUrl} alt="" className="h-full w-full object-contain" />
                                             : <CarFront size={22} className="text-muted-foreground" aria-hidden="true" />}
                                     </div>
                                     <span className="text-xs font-semibold leading-tight">{make.name}</span>
@@ -109,7 +109,7 @@ export function CarCatalogSelector({
                 <div className="grid gap-2.5 border-t border-border pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                            Select Model ({activeMake.name}){required && <RequiredMark />}
+                            Select model ({activeMake.name}){required && <RequiredMark />}
                         </span>
                         <span className="text-xs text-muted-foreground">{visibleModels.length} model(s)</span>
                     </div>
@@ -132,7 +132,7 @@ export function CarCatalogSelector({
                                         )}
                                         <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-white p-1 border border-border/60">
                                             {model.imageUrl
-                                                ? <img src={model.imageUrl} alt="" className="h-full w-full object-contain" />
+                                                ? <img loading="lazy" decoding="async" src={model.imageUrl} alt="" className="h-full w-full object-contain" />
                                                 : <CarFront size={28} className="text-muted-foreground" aria-hidden="true" />}
                                         </div>
                                         <span className="text-xs font-semibold leading-tight">{model.name}</span>
@@ -149,7 +149,7 @@ export function CarCatalogSelector({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs sm:text-sm">
                     <div className="flex items-center gap-2.5 font-medium">
                         {activeMake?.logoUrl && (
-                            <img src={activeMake.logoUrl} alt="" className="h-6 w-8 rounded bg-white p-0.5 object-contain border border-border" />
+                            <img loading="lazy" decoding="async" src={activeMake.logoUrl} alt="" className="h-6 w-8 rounded bg-white p-0.5 object-contain border border-border" />
                         )}
                         <span>{activeMake?.name} {selectedModel.name}</span>
                     </div>
@@ -164,17 +164,17 @@ export function PublicCarSelector({ makes, models, selectedModel, onSelectModel 
     const [activeMakeId, setActiveMakeId] = useState("");
 
     return (
-        <Card className="grid gap-5">
+        <Card className="vehicle-chooser grid gap-5 border-gold-border bg-cream">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h2 className="text-lg font-semibold">Select your vehicle</h2>
-                    <p className="text-sm text-muted-foreground">Choose your car brand and model to unlock exact car-wise package pricing.</p>
+                    <h3 className="mb-1 flex items-center gap-2 text-xl font-bold"><Car size={23} aria-hidden="true" /> Select your vehicle</h3>
+                    <p className="text-sm text-muted-foreground">Choose a brand and model to see prices for your car.</p>
                 </div>
                 {selectedModel && (
                     <Button
                         type="button"
                         variant="outline"
-                        className="min-h-9 px-3 text-xs"
+                        className="px-3 text-sm"
                         onClick={() => {
                             setActiveMakeId("");
                             onSelectModel(null);

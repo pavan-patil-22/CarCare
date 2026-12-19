@@ -5,7 +5,7 @@ test("guest navigation stays accessible across viewport sizes and service stages
     await page.goto(carSarthi.origin);
     const desktop = page.getByRole("navigation", { name: "Main navigation" });
     await expect(desktop.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
-    const photo = page.getByRole("img", { name: /vehicle inspector checking a car/ });
+    const photo = page.getByRole("img", { name: /reviewing an inspection report on a tablet/ });
     await expect.poll(() => photo.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
 
     const header = page.locator("#site-header");
@@ -16,10 +16,10 @@ test("guest navigation stays accessible across viewport sizes and service stages
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
     await desktop.getByRole("link", { name: "How It Works" }).click();
-    const first = page.getByRole("tab", { name: "Book an inspection" });
+    const first = page.getByRole("tab", { name: "Book an Inspection" });
     await first.focus();
     await page.keyboard.press("ArrowDown");
-    const second = page.getByRole("tab", { name: "Meet your inspector" });
+    const second = page.getByRole("tab", { name: "Doorstep Vehicle Inspection" });
     await expect(second).toBeFocused();
     await expect(second).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel")).toContainText("Inspector profile after assignment");
@@ -50,7 +50,7 @@ test("guest navigation stays accessible across viewport sizes and service stages
 
     // Verify split-screen Login & Register keep the exact home navbar and SVGs across mobile and desktop
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.locator("#site-header").getByRole("link", { name: "Login", exact: true }).click();
+    await page.locator("#site-header").getByRole("link", { name: "Sign In", exact: true }).click();
     await expect(page).toHaveURL(carSarthi.origin + "/login");
     await expect(desktop.getByRole("link", { name: "Services", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: "CarSarthi doorstep service illustration" })).toBeVisible();
@@ -67,4 +67,28 @@ test("guest navigation stays accessible across viewport sizes and service stages
     await expect(page.getByRole("heading", { name: "Create a customer account" })).toBeVisible();
     await page.setViewportSize({ width: 320, height: 780 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("hero and booking links fit every supported viewport with reduced motion", async ({ page, carSarthi }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(carSarthi.origin);
+    const booking = page.getByRole("link", { name: "Book Inspection" });
+    const packages = page.getByRole("link", { name: "Explore Packages" });
+    await expect(booking).toHaveAttribute("href", "/customer/book-service");
+    await expect(packages).toHaveAttribute("href", "/#services");
+    await expect(page.locator("#hero-title path").first()).toHaveCSS("animation-name", "none");
+    await page.evaluate(() => document.fonts.ready);
+
+    for (const width of [320, 360, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect(booking).toBeInViewport({ ratio: 1 });
+        await expect(packages).toBeInViewport({ ratio: 1 });
+        expect((await booking.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await packages.click();
+    await expect(page.locator("#home-packages")).toBeInViewport();
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Home" }).click();
+    await booking.click();
+    await expect(page).toHaveURL(carSarthi.origin + "/login");
 });

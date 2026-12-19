@@ -14,13 +14,13 @@ import { AVAILABILITY_BADGE, formatCurrency, formatDate } from "./constants";
 
 function MetricCard({ title, value, subtitle, icon: Icon, to }) {
     return (
-        <Card className="flex flex-col justify-between gap-3">
+        <Card className="metric-panel flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-3">
                 <div>
                     <p className="text-sm font-medium text-muted-foreground">{title}</p>
                     <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
                 </div>
-                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#eef4fd] text-primary">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gold-soft text-primary">
                     <Icon size={20} aria-hidden="true" />
                 </span>
             </div>
@@ -95,7 +95,7 @@ export function AdminOverviewPage() {
 
     return (
         <div className="grid gap-6">
-            <Card className="flex flex-wrap items-center justify-between gap-4">
+            <Card className="welcome-panel flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h2 className="text-xl font-semibold">Welcome, {user.name}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -151,7 +151,7 @@ export function AdminOverviewPage() {
                 ]}
             />
 
-            {loading ? <Loading label="Loading administrative metrics…" /> : data && (
+            {loading ? <Loading summary label="Loading administrative metrics…" /> : data && (
                 <>
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <MetricCard

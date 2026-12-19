@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, CalendarDays, CarFront, Check, Clock3, MapPin, MapPinOff, Package } from "lucide-react";
+import { ServicePhoto } from "@/components/ServicePhoto";
 import { toast } from "@/components/AppAlerts";
 import { LocationPickerMap, isValidCoord } from "@/components/LocationPickerMap";
 import { Button, Card, EmptyState, ErrorBanner, Input, Loading, RequiredMark, Select, Textarea } from "@/components/ui/primitives";
@@ -30,7 +31,8 @@ function PackageOptions({ packages, vehicle, selected, select, showDetails }) {
                 {packages.map((pkg) => {
                     const pricing = resolvePackagePricing(pkg, vehicle);
                     return (
-                        <div key={pkg.id} className={`min-w-0 rounded-lg border ${selected === pkg.id ? "border-primary bg-[#f2f6ff]" : "border-border"}`}>
+                        <div key={pkg.id} className={`booking-choice min-w-0 rounded-xl border ${selected === pkg.id ? "border-primary bg-ivory" : "border-border"}`}>
+                            <ServicePhoto service={pkg} />
                             <label className="flex cursor-pointer items-start gap-3 p-4">
                                 <input type="radio" name="package" checked={selected === pkg.id} onChange={() => select(pkg.id)}
                                     className="mt-1 size-4 shrink-0 accent-primary" aria-label={pkg.name} />
@@ -329,7 +331,7 @@ export function CustomerBookServicePage() {
                         <li key={name} aria-current={step === index ? "step" : undefined}>
                             <button type="button" disabled={submitting || index >= step} onClick={() => goTo(index)}
                                 className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 rounded-md px-1 text-center text-xs sm:flex-row sm:gap-2 sm:text-sm ${step === index
-                                    ? "bg-[#e9f0fd] font-semibold text-primary" : index < step
+                                    ? "bg-ivory font-semibold text-primary" : index < step
                                         ? "font-medium text-foreground hover:bg-muted" : "text-muted-foreground"}`}>
                                 <span className="grid size-6 shrink-0 place-items-center rounded-full border border-current" aria-hidden="true">
                                     {index < step ? <Check size={14} /> : index + 1}
@@ -398,7 +400,7 @@ export function CustomerBookServicePage() {
                                                 return (
                                                     <label key={value} className={`flex gap-2 rounded-lg border p-3 ${!selectable
                                                         ? "border-border bg-muted text-muted-foreground" : form.timeSlot === value
-                                                            ? "cursor-pointer border-primary bg-[#f2f6ff]" : "cursor-pointer border-border"}`}>
+                                                            ? "cursor-pointer border-primary bg-ivory" : "cursor-pointer border-border"}`}>
                                                         <input type="radio" className="mt-1 size-4 shrink-0 accent-primary" name="timeSlot"
                                                             checked={form.timeSlot === value && selectable} disabled={!selectable}
                                                             onChange={() => { update({ timeSlot: value }); setError(""); }} />

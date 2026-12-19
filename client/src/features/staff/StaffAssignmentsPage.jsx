@@ -364,7 +364,7 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
 
         return (
             <>
-                <div className="grid gap-3 rounded-lg border border-[#bed6fa] bg-[#f4f8ff] p-3.5">
+                <div className="grid gap-3 rounded-lg border border-gold-border bg-cream p-3.5">
                     <label className="inline-flex items-center gap-2 text-sm font-semibold">
                         <input type="checkbox" className="accent-primary" checked={mf.planModified}
                             onChange={(e) => setter((p) => ({ ...p, form: { ...p.form, planModified: e.target.checked } }))} />
@@ -494,7 +494,7 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                                     </div>
                                 ))}
                                 {hasManualSvc && (
-                                    <p role="note" className="rounded border border-[#f5d293] bg-[#fff8ea] px-3 py-2 text-xs text-[#7c510a]">
+                                    <p role="note" className="rounded border border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning">
                                         If you don't know the actual price, just ask about the part or price to admin then add. Manual items are sent to Admin as a new item request.
                                     </p>
                                 )}
@@ -582,7 +582,7 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                                 </div>
                             ))}
                             {hasManualPrt && (
-                                <p role="note" className="rounded border border-[#f5d293] bg-[#fff8ea] px-3 py-2 text-xs text-[#7c510a]">
+                                <p role="note" className="rounded border border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning">
                                     If you don't know the actual price, just ask about the part or price to admin then add. Manual parts are sent to Admin as a new item request.
                                 </p>
                             )}
@@ -635,9 +635,9 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
             </div>
 
             {!isInspector && recentInvoice && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#b7e2c7] bg-[#eefaf2] p-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success-border bg-success-soft p-4 text-sm">
                     <div>
-                        <div className="flex flex-wrap items-center gap-2 font-semibold text-[#176439]">
+                        <div className="flex flex-wrap items-center gap-2 font-semibold text-success">
                             <span>PDF Invoice Generated:</span>
                             <span className="font-mono">{recentInvoice.invoiceNumber}</span>
                             <span>({formatCurrency(recentInvoice.totalAmount, recentInvoice.currency)})</span>
@@ -740,7 +740,7 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                                             </p>
                                         )}
                                         {b.inspectionReport.planModified && (
-                                            <div className="grid gap-1.5 rounded border border-[#bed6fa] bg-[#f4f8ff] p-2.5 text-xs">
+                                            <div className="grid gap-1.5 rounded border border-gold-border bg-cream p-2.5 text-xs">
                                                 <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-primary">
                                                     <span>Customized Plan (This Booking Only)</span>
                                                     <span>
@@ -782,9 +782,9 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                                 )}
 
                                 {b.invoice && (
-                                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#b7e2c7] bg-[#eefaf2] p-3.5 text-xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-border bg-success-soft p-3.5 text-xs">
                                         <div>
-                                            <div className="flex flex-wrap items-center gap-2 font-semibold text-[#176439]">
+                                            <div className="flex flex-wrap items-center gap-2 font-semibold text-success">
                                                 <span className="font-mono">{b.invoice.invoiceNumber}</span>
                                                 <span>· Total Bill: {formatCurrency(b.invoice.totalAmount, b.invoice.currency)}</span>
                                                 <Badge variant={b.invoice.emailDeliveryStatus === "sent" ? "success" : "neutral"}>
@@ -805,10 +805,10 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
                                 )}
 
                                 {unlocked && (
-                                    <div className="grid gap-3 rounded-lg border border-[#b7e2c7] bg-[#f4fbf7] p-4">
+                                    <div className="grid gap-3 rounded-lg border border-success-border bg-success-soft p-4">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                             <div>
-                                                <span className="text-xs uppercase font-semibold text-[#176439]">Customer</span>
+                                                <span className="text-xs uppercase font-semibold text-success">Customer</span>
                                                 <div className="font-semibold">{b.customer?.name}</div>
                                             </div>
                                             {b.customer?.phone && (
@@ -833,7 +833,7 @@ export function StaffAssignmentsPage({ role = "inspector", mode = "incoming" }) 
 
                                 {item.status === "pending" && (
                                     <div className="flex flex-wrap justify-end gap-2">
-                                        <Button type="button" variant="outline" className="text-destructive border-[#ebc9ce]"
+                                        <Button type="button" variant="outline" className="text-destructive border-danger-border"
                                             disabled={busyId === item.id}
                                             onClick={() => setRejectModal({ open: true, offer: item, busy: false })}>
                                             <X size={15} /> Decline

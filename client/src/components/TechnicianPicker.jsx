@@ -7,7 +7,7 @@ function TechAvatar({ tech }) {
         return <img src={tech.profilePhotoUrl} alt={tech.name} className="size-10 shrink-0 rounded-full border border-border object-cover" />;
     }
     return (
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#eef4fd] text-primary">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-gold-soft text-primary">
             <Wrench size={17} aria-hidden="true" />
         </span>
     );
@@ -96,7 +96,7 @@ export function TechnicianPicker({
                                     onChange("");
                                     setOpen(false);
                                 }}
-                                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs ${!value ? "border-primary bg-[#f2f6ff] font-semibold text-primary" : "border-border hover:bg-muted/40"}`}
+                                className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs ${!value ? "border-primary bg-ivory font-semibold text-primary" : "border-border hover:bg-muted/40"}`}
                             >
                                 <span>{autoLabel}</span>
                                 {!value && <Check size={14} />}
@@ -117,7 +117,7 @@ export function TechnicianPicker({
                                             onChange(tech.id);
                                             setOpen(false);
                                         }}
-                                        className={`flex items-start justify-between gap-3 rounded-lg border p-2.5 text-left text-xs transition-colors ${isSelected ? "border-primary bg-[#f2f6ff]" : "border-border bg-white hover:bg-muted/40"}`}
+                                        className={`flex items-start justify-between gap-3 rounded-lg border p-2.5 text-left text-xs transition-colors ${isSelected ? "border-primary bg-ivory" : "border-border bg-white hover:bg-muted/40"}`}
                                     >
                                         <span className="flex min-w-0 items-start gap-2.5">
                                             <TechAvatar tech={tech} />
@@ -133,7 +133,7 @@ export function TechnicianPicker({
                                                     </Badge>
                                                 </span>
                                                 <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                                                    <ShieldCheck size={12} className="text-[#176439]" aria-hidden="true" />
+                                                    <ShieldCheck size={12} className="text-success" aria-hidden="true" />
                                                     <span>{tech.yearsOfExperience ?? 0} yr(s) exp</span>
                                                     {(tech.skills || []).length > 0 && (
                                                         <span>· Skills: {(tech.skills || []).join(", ")}</span>

@@ -19,13 +19,13 @@ import { getIndiaTodayIso, getPeriodDateBounds, matchesPeriodBounds } from "@/li
 function MetricTile({ title, value, subtitle, icon: Icon, active, onClick }) {
     return (
         <button type="button" onClick={onClick} className="text-left">
-            <Card className={`flex h-full flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 ${active ? "border-primary bg-[#f4f8ff]" : ""}`}>
+            <Card className={`metric-panel flex h-full flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 ${active ? "border-primary bg-cream" : ""}`}>
                 <div className="flex items-start justify-between gap-3">
                     <div>
                         <p className="text-sm font-medium text-muted-foreground">{title}</p>
                         <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
                     </div>
-                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#eef4fd] text-primary">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gold-soft text-primary">
                         <Icon size={20} aria-hidden="true" />
                     </span>
                 </div>
@@ -156,17 +156,17 @@ export function StaffDashboardPage({ role = "inspector" }) {
         : completed.reduce((sum, item) => sum + Number(item.booking?.invoice?.totalAmount || 0), 0);
 
     const segments = [
-        { label: "Pending Offers", value: pending.length, color: "#d97706" },
-        { label: "In-Process Queue", value: inProcessQueue.length, color: "#2157ad" },
-        { label: "Completed", value: completed.length, color: "#176439" },
-        { label: "Declined / Expired", value: closedOther.length, color: "#64748b" }
+        { label: "Pending Offers", value: pending.length, color: "var(--accent)" },
+        { label: "In-Process Queue", value: inProcessQueue.length, color: "var(--primary)" },
+        { label: "Completed", value: completed.length, color: "var(--success)" },
+        { label: "Declined / Expired", value: closedOther.length, color: "var(--text-muted)" }
     ];
 
     const stageBars = [
-        { label: "Pending", value: pending.length, color: "#d97706", hint: `${pending.length} pending request(s)` },
-        { label: "In-Process", value: inProcessQueue.length, color: "#2157ad", hint: `${inProcessQueue.length} queued active job(s)` },
-        { label: "Completed", value: completed.length, color: "#176439", hint: `${completed.length} completed job(s)` },
-        { label: "Declined", value: closedOther.length, color: "#64748b", hint: `${closedOther.length} declined/expired` }
+        { label: "Pending", value: pending.length, color: "var(--accent)", hint: `${pending.length} pending request(s)` },
+        { label: "In-Process", value: inProcessQueue.length, color: "var(--primary)", hint: `${inProcessQueue.length} queued active job(s)` },
+        { label: "Completed", value: completed.length, color: "var(--success)", hint: `${completed.length} completed job(s)` },
+        { label: "Declined", value: closedOther.length, color: "var(--text-muted)", hint: `${closedOther.length} declined/expired` }
     ];
 
     const assignedPath = isInspector ? "/inspector/assigned-inspections" : "/technician/assigned-services";
@@ -179,7 +179,7 @@ export function StaffDashboardPage({ role = "inspector" }) {
     return (
         <div className="grid gap-6">
             {/* Hero Welcome & Quick Status */}
-            <Card className="flex flex-wrap items-center justify-between gap-4">
+            <Card className="welcome-panel flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-xl font-semibold">Welcome, {user.name}</h2>
@@ -202,7 +202,7 @@ export function StaffDashboardPage({ role = "inspector" }) {
             <ErrorBanner message={error} onRetry={() => void load(false)} />
 
             {loading ? (
-                <Loading label={`Loading ${role} workload & queue…`} />
+                <Loading summary label={`Loading ${role} workload & queue…`} />
             ) : (
                 <>
                     <DashboardFilterBar
@@ -348,7 +348,7 @@ export function StaffDashboardPage({ role = "inspector" }) {
                                             <div
                                                 key={item.id}
                                                 className={`grid gap-3 rounded-xl border p-4 transition-colors sm:grid-cols-[1fr_auto] sm:items-center ${isHead
-                                                    ? "border-primary/45 bg-[#f4f8ff]"
+                                                    ? "border-primary/45 bg-cream"
                                                     : "border-border bg-muted/20"}`}
                                             >
                                                 <div className="grid gap-1.5 text-xs">
@@ -417,7 +417,7 @@ export function StaffDashboardPage({ role = "inspector" }) {
                                         const b = item.booking;
                                         if (!b) return null;
                                         return (
-                                            <div key={item.id} className="grid gap-3 rounded-xl border border-[#f0d59b] bg-[#fffcf4] p-4 sm:grid-cols-[1fr_auto] sm:items-center">
+                                            <div key={item.id} className="grid gap-3 rounded-xl border border-warning-border bg-warning-soft p-4 sm:grid-cols-[1fr_auto] sm:items-center">
                                                 <div className="grid gap-1 text-xs">
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <Badge variant="warning">Pending Decision</Badge>
@@ -437,7 +437,7 @@ export function StaffDashboardPage({ role = "inspector" }) {
                                                     </div>
                                                 </div>
                                                 <div className="flex flex-wrap gap-2">
-                                                    <Button type="button" variant="outline" className="min-h-9 px-3 text-xs border-[#ebc9ce] bg-white text-destructive"
+                                                    <Button type="button" variant="outline" className="min-h-9 px-3 text-xs border-danger-border bg-white text-destructive"
                                                         disabled={busyId === item.id}
                                                         onClick={() => setRejectModal({ open: true, offer: item, busy: false })}>
                                                         <X size={14} /> Decline

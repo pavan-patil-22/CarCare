@@ -124,7 +124,7 @@ export function CustomerProfilePage() {
                                             Set default
                                         </Button>
                                     )}
-                                    <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs text-destructive border-[#ebc9ce]"
+                                    <Button type="button" variant="outline" className="min-h-8 px-2.5 text-xs text-destructive border-danger-border"
                                         onClick={() => void removeAddress(a.id)}>
                                         <Trash2 size={13} />
                                     </Button>

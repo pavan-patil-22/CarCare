@@ -1,119 +1,63 @@
 import { useId, useRef, useState } from "react";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 
-const WORKFLOW_STEPS = [
+const steps = [
     {
-        step: "01",
-        title: "Book an inspection",
-        summary: "Choose a service package compatible with your car model, pin your address on the map, add notes, and pick your slot.",
+        title: "Book an Inspection",
+        description: "Choose a package, address and inspection time.",
+        summary: "Select a package that fits your car, pin your location on the map and add any notes for the inspector.",
         highlights: ["Compatible packages for your vehicle", "Map pin and address notes", "Preferred inspection time"],
-        renderSvg: () => (
-            <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
-                <rect x="14" y="18" width="152" height="94" rx="12" fill="#eef4fd" stroke="#bed6fa" strokeWidth="1.5" />
-                <path d="M 26 88 Q 70 50 112 76 T 156 52" fill="none" stroke="#9fc1f7" strokeWidth="2" strokeDasharray="4 4" className="animate-cc-dash" />
-                <g transform="translate(88, 56)">
-                    <circle cx="0" cy="0" r="18" fill="#2157ad" opacity="0.2" className="animate-cc-pulse-ring" />
-                    <path d="M 0 -18 C -9 -18 -15 -11 -15 -3 C -15 7 0 21 0 21 C 0 21 15 7 15 -3 C 15 -11 9 -18 0 -18 Z" fill="#2157ad" />
-                    <circle cx="0" cy="-4" r="5" fill="#ffffff" />
-                </g>
-                <rect x="26" y="28" width="48" height="16" rx="5" fill="#ffffff" stroke="#d8e0ea" />
-                <rect x="33" y="34" width="34" height="4" rx="2" fill="#2157ad" />
-            </svg>
-        )
+        icon: <>
+            <rect x="6" y="10" width="36" height="33" rx="5" />
+            <path d="M15 5v10M33 5v10M6 20h36" />
+            <path className="gold-stroke" d="m16 31 5 5 11-11" />
+        </>
     },
     {
-        step: "02",
-        title: "Meet your inspector",
-        summary: "The nearest available inspector visits your vehicle, completes the inspection, verifies your 6-digit OTP, and lists required parts.",
+        title: "Doorstep Vehicle Inspection",
+        description: "An inspector checks your car and records the findings.",
+        summary: "Meet your inspector at the vehicle. Confirm the visit with your six-digit code and review the inspection report and parts list.",
         highlights: ["Inspector profile after assignment", "6-digit customer OTP verifies visit", "Detailed findings & parts quotation"],
-        renderSvg: () => (
-            <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
-                <rect x="22" y="16" width="96" height="98" rx="10" fill="#ffffff" stroke="#bed6fa" strokeWidth="1.5" />
-                <rect x="34" y="28" width="52" height="7" rx="3.5" fill="#2157ad" />
-                <circle cx="40" cy="52" r="5" fill="#176439" />
-                <rect x="52" y="49" width="52" height="5" rx="2.5" fill="#cbd8ea" />
-                <circle cx="40" cy="70" r="5" fill="#176439" />
-                <rect x="52" y="67" width="44" height="5" rx="2.5" fill="#cbd8ea" />
-                <circle cx="40" cy="88" r="5" fill="#2157ad" />
-                <rect x="52" y="85" width="48" height="5" rx="2.5" fill="#cbd8ea" />
-                <g transform="translate(132, 64)">
-                    <g className="animate-cc-float">
-                        <path d="M 0 -24 L 22 -15 L 22 4 C 22 18 11 26 0 30 C -11 26 -22 18 -22 4 L -22 -15 Z" fill="#142640" stroke="#7fb0ff" strokeWidth="1.5" />
-                        <text x="0" y="6" textAnchor="middle" fill="#ffffff" fontSize="9" fontWeight="700" fontFamily="monospace">OTP</text>
-                    </g>
-                </g>
-            </svg>
-        )
+        icon: <>
+            <path d="M18 9h-6q-3 0-3 3v29q0 3 3 3h24q3 0 3-3V12q0-3-3-3h-6M25 23h7M25 34h7" />
+            <rect x="18" y="5" width="12" height="9" rx="3" />
+            <path className="gold-stroke" d="m14 22 2 2 5-5m-7 14 2 2 5-5" />
+        </>
     },
     {
-        step: "03",
-        title: "Review your quote",
-        summary: "You inspect the findings, required parts, and estimated labor cost first. Only after you approve does CarSarthi dispatch a technician.",
+        title: "Review and Approve Quotation",
+        description: "Review the costs. Work starts only after your approval.",
+        summary: "Check the findings, parts and estimated labour costs. CarSarthi sends a technician only after you approve the quotation.",
         highlights: ["Quote includes package, parts and labour", "Approve or decline the quotation", "Email prompt for pending approval"],
-        renderSvg: () => (
-            <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
-                <rect x="20" y="18" width="140" height="94" rx="12" fill="#fffaf0" stroke="#f0d59b" strokeWidth="1.5" />
-                <rect x="34" y="30" width="76" height="8" rx="4" fill="#142640" />
-                <rect x="34" y="46" width="112" height="6" rx="3" fill="#e5d7b8" />
-                <rect x="34" y="58" width="90" height="6" rx="3" fill="#e5d7b8" />
-                <rect x="34" y="76" width="66" height="22" rx="7" fill="#176439" className="animate-cc-float" />
-                <text x="67" y="90" textAnchor="middle" fill="#ffffff" fontSize="9.5" fontWeight="700">APPROVE</text>
-                <rect x="108" y="76" width="38" height="22" rx="7" fill="#ffffff" stroke="#ebc9ce" />
-                <path d="M 122 83 L 132 91 M 132 83 L 122 91" stroke="#a3222e" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-        )
+        icon: <>
+            <path d="M20 42H8V6h23l7 7v7M15 16h12M15 23h7M15 30h3" />
+            <circle cx="34" cy="33" r="11" />
+            <path className="gold-stroke" d="m29 33 4 4 6-8" />
+        </>
     },
     {
-        step: "04",
-        title: "Get the approved service",
-        summary: "The nearest qualified technician arrives with the full inspection report and parts list, completes the job, and verifies the completion OTP.",
+        title: "Technician Service",
+        description: "A technician returns to complete the approved work.",
+        summary: "Your technician arrives with the inspection report and parts list. Confirm completion with your second verification code.",
         highlights: ["Technician gets full parts & report brief", "Confirm completion with your code", "View assignment status in your account"],
-        renderSvg: () => (
-            <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
-                <rect x="16" y="18" width="148" height="94" rx="12" fill="#eef4fd" stroke="#bed6fa" strokeWidth="1.5" />
-                <g transform="translate(68, 65)">
-                    <g className="animate-cc-spin-slow">
-                        <circle cx="0" cy="0" r="24" fill="none" stroke="#2157ad" strokeWidth="7" strokeDasharray="10 6" />
-                        <circle cx="0" cy="0" r="14" fill="#ffffff" stroke="#2157ad" strokeWidth="3" />
-                    </g>
-                    <circle cx="0" cy="0" r="5" fill="#2157ad" />
-                </g>
-                <g transform="translate(122, 65)">
-                    <g className="animate-cc-float">
-                        <rect x="-18" y="-14" width="36" height="28" rx="8" fill="#142640" />
-                        <path d="M -8 -1 L -2 5 L 9 -6" fill="none" stroke="#4fe398" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-                    </g>
-                </g>
-            </svg>
-        )
+        icon: <>
+            <g className="journey-van">
+                <path d="M10 36H3V13h25v23H18m10-18h9l7 9v9h-4m-8 0h-4m5-16v7h10" />
+                <circle cx="14" cy="36" r="4" /><circle cx="36" cy="36" r="4" />
+                <path className="gold-stroke" d="M10 23h11m-5.5-5.5v11" />
+            </g>
+        </>
     },
     {
-        step: "05",
-        title: "View your invoice",
-        summary: "Upon completion, CarSarthi generates your itemized bill with car photo, inspector & technician names, opens it in-page, and emails the PDF.",
+        title: "Receive Digital Invoice",
+        description: "View your itemized invoice or download the PDF.",
+        summary: "Your bill includes a vehicle photo and your inspector’s and technician’s names. You can open it in your account and receive a PDF by email.",
         highlights: ["View, print, or download PDF in-page", "Car catalog image & team details included", "Automatic PDF attachment sent to email"],
-        renderSvg: () => (
-            <svg viewBox="0 0 180 130" className="h-32 w-44" aria-hidden="true">
-                <rect x="26" y="14" width="88" height="102" rx="8" fill="#ffffff" stroke="#bed6fa" strokeWidth="1.5" />
-                <rect x="26" y="14" width="88" height="22" rx="8" fill="#142640" />
-                <rect x="26" y="28" width="88" height="8" fill="#142640" />
-                <text x="36" y="29" fill="#ffffff" fontSize="8.5" fontWeight="700">CARSARTHI BILL</text>
-                <rect x="36" y="44" width="34" height="22" rx="4" fill="#eef4fd" stroke="#bed6fa" />
-                <rect x="76" y="46" width="28" height="5" rx="2.5" fill="#cbd8ea" />
-                <rect x="76" y="55" width="22" height="5" rx="2.5" fill="#cbd8ea" />
-                <rect x="36" y="76" width="68" height="5" rx="2.5" fill="#dbe6f6" />
-                <rect x="36" y="88" width="44" height="5" rx="2.5" fill="#dbe6f6" />
-                <rect x="36" y="99" width="68" height="10" rx="4" fill="#eefaf2" />
-                <g transform="translate(132, 62)">
-                    <g className="animate-cc-float">
-                        <rect x="-22" y="-15" width="44" height="30" rx="6" fill="#2157ad" />
-                        <path d="M -20 -13 L 0 2 L 20 -13" fill="none" stroke="#ffffff" strokeWidth="2.2" />
-                        <circle cx="16" cy="-14" r="9" fill="#176439" />
-                        <text x="16" y="-11" textAnchor="middle" fill="#ffffff" fontSize="7" fontWeight="700">PDF</text>
-                    </g>
-                </g>
-            </svg>
-        )
+        icon: <>
+            <path d="M10 5h28v38l-5-4-5 4-4-4-4 4-5-4-5 4Z" />
+            <path d="M17 27h14m-14 6h9" />
+            <path className="gold-stroke" d="M17 11h10m-10 4h10m-7-4c5 0 5 7 0 7h-3l6 5" />
+        </>
     }
 ];
 
@@ -121,15 +65,15 @@ export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", emb
     const [activeIndex, setActiveIndex] = useState(0);
     const tabs = useRef([]);
     const id = useId();
-    const activeStep = WORKFLOW_STEPS[activeIndex];
+    const activeStep = steps[activeIndex];
 
     const handleKey = (event) => {
-        const count = WORKFLOW_STEPS.length;
+        const count = steps.length;
         let next;
         if (event.key === "Home") next = 0;
         else if (event.key === "End") next = count - 1;
-        else if (event.key === "ArrowDown") next = (activeIndex + 1) % count;
-        else if (event.key === "ArrowUp") next = (activeIndex - 1 + count) % count;
+        else if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (activeIndex + 1) % count;
+        else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (activeIndex - 1 + count) % count;
         else return;
 
         event.preventDefault();
@@ -138,47 +82,47 @@ export function SystemWorkflowSvgShowcase({ heading = "How CarSarthi Works", emb
     };
 
     return (
-        <section className={embedded ? undefined : "border-y border-border bg-card py-10 sm:py-16"} aria-labelledby={`${id}-title`}>
-            <div className={`${embedded ? "" : "wrap "}grid gap-5 sm:gap-7`}>
+        <section className={embedded ? "journey" : "journey wrap section-space"} aria-labelledby={`${id}-title`}>
+            <div data-aos="fade-up" data-aos-duration="600">
+                <p className="eyeline">From booking to billing</p>
                 <h2 className="section-title" id={`${id}-title`}>{heading}</h2>
-                <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(12rem,.7fr)_minmax(0,1.6fr)]">
-                    <div role="tablist" aria-label="Service stages" aria-orientation="vertical" className="grid gap-1 rounded-xl border border-border bg-card p-2">
-                        {WORKFLOW_STEPS.map(({ step, title }, index) => (
-                            <button key={step} id={`${id}-tab-${index}`} type="button" role="tab"
-                                ref={(tab) => { tabs.current[index] = tab; }}
-                                tabIndex={activeIndex === index ? 0 : -1} aria-selected={activeIndex === index} aria-controls={`${id}-panel`}
-                                onKeyDown={handleKey} onClick={() => setActiveIndex(index)}
-                                className="guest-step-tab flex min-h-12 min-w-0 items-center gap-2.5 rounded-md px-2.5 text-left text-sm font-semibold sm:px-3">
-                                <span className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-card text-xs tabular-nums text-primary" aria-hidden="true">{step}</span>
-                                <span className="flex-1">{title}</span>
-                                {activeIndex === index && <ArrowRight size={16} className="shrink-0" aria-hidden="true" />}
-                            </button>
+            </div>
+            <div className="journey-steps" role="tablist" aria-label="Service stages">
+                <svg className="journey-line" viewBox="0 0 800 64" preserveAspectRatio="none" aria-hidden="true" data-aos="draw">
+                    <path pathLength="1" d="M0 32Q100 -18 200 32T400 32T600 32T800 32" />
+                </svg>
+                {steps.map(({ icon, title, description }, index) => (
+                    <div key={title} role="presentation" data-aos="fade-up" data-stagger="" style={{ "--stagger": `${index * 80}ms` }}>
+                        <button id={`${id}-tab-${index}`} type="button" role="tab" className="journey-step"
+                            ref={(tab) => { tabs.current[index] = tab; }}
+                            tabIndex={activeIndex === index ? 0 : -1} aria-selected={activeIndex === index} aria-controls={`${id}-panel`}
+                            onKeyDown={handleKey} onClick={() => setActiveIndex(index)}>
+                            <span className="journey-icon">
+                                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.3" aria-hidden="true">{icon}</svg>
+                            </span>
+                            <span className="step-number">Step 0{index + 1}</span>
+                            <span className="step-title">{title}</span>
+                            <span className="step-summary">{description}</span>
+                        </button>
+                    </div>
+                ))}
+            </div>
+            <div id={`${id}-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tab-${activeIndex}`} className="journey-panel">
+                <div key={activeStep.title} className="guest-enter grid items-center gap-5 md:grid-cols-[1.2fr_1fr] md:gap-12">
+                    <div>
+                        <h3 className="text-xl font-bold">{activeStep.title}</h3>
+                        <p className="copy mt-2">{activeStep.summary}</p>
+                    </div>
+                    <ul className="grid gap-2.5">
+                        {activeStep.highlights.map((point) => (
+                            <li key={point} className="flex items-start gap-2 text-sm">
+                                <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                                {point}
+                            </li>
                         ))}
-                    </div>
-
-                    <div id={`${id}-panel`} role="tabpanel" tabIndex={0} aria-labelledby={`${id}-tab-${activeIndex}`}
-                        className="min-w-0 rounded-xl border border-border bg-muted/50">
-                        <div key={activeStep.step} className="guest-enter grid min-w-0 items-center gap-4 p-4 sm:grid-cols-[1fr_auto] sm:gap-6 sm:p-6">
-                            <div>
-                                <h3 className="text-xl font-semibold tracking-tight sm:text-2xl">{activeStep.title}</h3>
-                                <p className="copy mt-2 text-sm sm:text-base">{activeStep.summary}</p>
-                                <ul className="mt-4 grid gap-2">
-                                    {activeStep.highlights.map((point) => (
-                                        <li key={point} className="flex items-start gap-2 text-sm">
-                                            <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-                                            <span>{point}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                            <div className="grid min-w-0 place-items-center overflow-hidden rounded-lg border border-border bg-card p-3 sm:w-46">
-                                {activeStep.renderSvg()}
-                            </div>
-                        </div>
-                    </div>
+                    </ul>
                 </div>
             </div>
         </section>
     );
 }
-

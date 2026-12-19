@@ -99,9 +99,9 @@ export function ServiceCoverageSettings() {
                     <div aria-live="polite" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm sm:grid">
                         {radiusKm > 0 && hasCenter ? (
                             <>
-                                <span className="flex items-center gap-2"><span className="size-3.5 rounded-full border-2 border-emerald-700 bg-emerald-200" />
+                                <span className="flex items-center gap-2"><span className="size-3.5 rounded-full border-2 border-success bg-success-border" />
                                     Within {radiusKm} km</span>
-                                <span className="flex items-center gap-2"><span className="size-3.5 rounded-full border border-red-400 bg-red-100" />
+                                <span className="flex items-center gap-2"><span className="size-3.5 rounded-full border border-destructive bg-danger-soft" />
                                     Outside coverage</span>
                             </>
                         ) : <span className="text-muted-foreground">{radiusKm === null ? "Unlimited coverage" :

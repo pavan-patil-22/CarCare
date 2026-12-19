@@ -12,7 +12,7 @@ const pages = {
 function StatusPanel({ title, description, children }) {
     return (
         <section className="wrap py-16 sm:py-24">
-            <div className="max-w-xl border-l-4 border-primary pl-5 sm:pl-8">
+            <div className="max-w-2xl rounded-r-2xl border-l-4 border-gold bg-cream p-6 sm:p-10">
                 <AlertCircle className="mb-4 text-primary" size={26} aria-hidden="true" />
                 <h1 className="section-title">{title}</h1>
                 <p className="copy mb-5 mt-3">{description}</p>

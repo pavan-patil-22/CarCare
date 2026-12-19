@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@import "./variables.css";
+@import "./typography.css";
+@import "./components.css";
+@import "./site.css";
+@import "./dashboard.css";
+@import "./animations.css";
+@import "./responsive.css";
+@import "./print.css";
+
+:root { color: var(--foreground); background: var(--background); }
+body { min-width: 280px; }
+:is(button,a,input,select,textarea,summary) { scroll-margin-block: calc(var(--header-height) + 8px) 12px; }
+button, summary { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+::selection { color: var(--primary-dark); background: var(--accent-light); }
+.skip-link { position: fixed; z-index: 80; top: .5rem; left: .5rem; transform: translateY(-200%); }
+.skip-link:focus { transform: translateY(0); }
+.guest-shell main > [id] { scroll-margin-top: var(--header-height); }
+.wrap { width: min(var(--container-width), 100% - 2 * var(--page-gutter)); margin-inline: auto; }
+.section-space { padding-block: clamp(48px, 6vw, var(--section-spacing)); }
