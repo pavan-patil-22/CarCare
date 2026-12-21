@@ -4,6 +4,33 @@ import { ALL_AVAILABILITY_STATUS } from "../models/constants.js";
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i);
 
+const TIME_SLOT_VALUE_RE = /^\d{2}:\d{2}-\d{2}:\d{2}$/;
+
+const isValidSlotWindow = (value) => {
+    if (!TIME_SLOT_VALUE_RE.test(value)) return false;
+    const [start, end] = value.split("-");
+    const [sh, sm] = start.split(":").map(Number);
+    const [eh, em] = end.split(":").map(Number);
+    if (sh > 23 || sm > 59 || eh > 23 || em > 59) return false;
+    return sh * 60 + sm < eh * 60 + em;
+};
+
+export const bookingSlotItemSchema = z.strictObject({
+    value: z.string().trim().refine(isValidSlotWindow, "Use valid HH:MM-HH:MM window where start is before end."),
+    label: z.string().trim().min(1).max(60),
+    maxBookings: z.preprocess(
+        (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
+        z.number().int().min(1).max(500).nullable()
+    ).default(null),
+    isActive: z.boolean().default(true)
+});
+
+export const bookingSlotsInputSchema = z.strictObject({
+    slots: z.array(bookingSlotItemSchema).min(1).max(16)
+        .refine((slots) => new Set(slots.map((s) => s.value)).size === slots.length, "Duplicate time windows are not allowed.")
+        .refine((slots) => slots.some((s) => s.isActive), "Keep at least one active booking time slot.")
+});
+
 export const coveragePointSchema = z.strictObject({
     lat: z.number().min(-90).max(90),
     lng: z.number().min(-180).max(180)
@@ -41,7 +68,7 @@ export const createBookingSchema = z.strictObject({
     saveAddress: z.boolean().optional().default(false),
     setAsDefaultAddress: z.boolean().optional().default(false),
     scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    timeSlot: z.enum(TIME_SLOTS),
+    timeSlot: z.string().trim().refine(isValidSlotWindow, "Select a valid inspection time slot."),
     customerNotes: z.string().trim().max(1000).optional().default("")
 });
 

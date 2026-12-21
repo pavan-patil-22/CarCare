@@ -192,6 +192,7 @@ export function CustomerBookServicePage() {
     const busy = useRef(false);
     const stepHeading = useRef(null);
     const shouldFocus = useRef(false);
+    const pendingSlotPick = useRef("");
     const [form, setForm] = useState({
         vehicleId: "", packageId: "", addressId: "", location: blankLocation,
         saveAddress: false, setAsDefaultAddress: false, scheduledDate: "", timeSlot: "", customerNotes: ""
@@ -230,7 +231,15 @@ export function CustomerBookServicePage() {
             signal: controller.signal,
             params: form.scheduledDate ? { date: form.scheduledDate } : undefined
         }).then((result) => {
-            if (!controller.signal.aborted) setSchedule(result);
+            if (controller.signal.aborted) return;
+            setSchedule(result);
+            if (pendingSlotPick.current) {
+                const picked = pendingSlotPick.current;
+                pendingSlotPick.current = "";
+                if (result?.slots?.some((s) => s.value === picked && s.selectable)) {
+                    setForm((prev) => ({ ...prev, scheduledDate: result.date, timeSlot: picked }));
+                }
+            }
         }).catch((failure) => {
             if (!controller.signal.aborted) setScheduleError(failure.message);
         });
@@ -311,8 +320,10 @@ export function CustomerBookServicePage() {
         } catch (failure) {
             if (failure.code === "OUTSIDE_SERVICE_AREA") {
                 goTo(1);
-            } else if (failure.code === "INVALID_SCHEDULE") {
+            } else if (failure.code === "INVALID_SCHEDULE" || failure.code === "SLOT_FULL") {
                 update({ timeSlot: "" });
+                setSchedule(null);
+                setScheduleRetry((value) => value + 1);
                 goTo(2, failure.message);
             } else {
                 setError(failure.message);
@@ -392,26 +403,80 @@ export function CustomerBookServicePage() {
                             </div>
                             {scheduleError ? <ErrorBanner message={scheduleError} onRetry={() => setScheduleRetry((value) => value + 1)} />
                                 : !schedule ? <Loading label="Checking inspection times…" /> : (
-                                    <fieldset className="min-w-0">
-                                        <legend className="mb-3 text-sm font-semibold">Preferred time window<RequiredMark /></legend>
-                                        <div className="grid gap-2 sm:grid-cols-3">
-                                            {schedule.slots.map(({ value, selectable }) => {
-                                                const [label, time] = inspectionWindow(value);
-                                                return (
-                                                    <label key={value} className={`flex gap-2 rounded-lg border p-3 ${!selectable
-                                                        ? "border-border bg-muted text-muted-foreground" : form.timeSlot === value
-                                                            ? "cursor-pointer border-primary bg-ivory" : "cursor-pointer border-border"}`}>
-                                                        <input type="radio" className="mt-1 size-4 shrink-0 accent-primary" name="timeSlot"
-                                                            checked={form.timeSlot === value && selectable} disabled={!selectable}
-                                                            onChange={() => { update({ timeSlot: value }); setError(""); }} />
-                                                        <span className="text-sm"><strong className="block">{label}</strong>{time}
-                                                            {!selectable && <span className="block text-xs">Window has passed</span>}
-                                                        </span>
-                                                    </label>
-                                                );
-                                            })}
-                                        </div>
-                                    </fieldset>
+                                    <div className="grid gap-4">
+                                        <fieldset className="min-w-0">
+                                            <legend className="mb-3 text-sm font-semibold">Preferred time window<RequiredMark /></legend>
+                                            <div className="grid gap-2 sm:grid-cols-3">
+                                                {schedule.slots.map(({ value, label: slotLabel, selectable, isFull, reason, remaining, bookedCount, maxBookings }) => {
+                                                    const [label, time] = inspectionWindow(value, slotLabel);
+                                                    return (
+                                                        <label key={value} className={`flex gap-2 rounded-lg border p-3 ${!selectable
+                                                            ? "border-border bg-muted text-muted-foreground" : form.timeSlot === value
+                                                                ? "cursor-pointer border-primary bg-[#f2f6ff]" : "cursor-pointer border-border"}`}>
+                                                            <input type="radio" className="mt-1 size-4 shrink-0 accent-primary" name="timeSlot"
+                                                                checked={form.timeSlot === value && selectable} disabled={!selectable}
+                                                                onChange={() => { update({ timeSlot: value }); setError(""); }} />
+                                                            <span className="text-sm"><strong className="block">{label}</strong>{time}
+                                                                {reason === "passed" && <span className="block text-xs">Window has passed</span>}
+                                                                {isFull && (
+                                                                    <span className="block text-xs font-medium text-destructive">
+                                                                        Slot full ({bookedCount}/{maxBookings} booked)
+                                                                    </span>
+                                                                )}
+                                                                {selectable && remaining !== null && (
+                                                                    <span className="block text-xs text-primary">
+                                                                        {remaining} spot{remaining === 1 ? "" : "s"} left
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                        </fieldset>
+
+                                        {(schedule.slots.some((s) => s.isFull) || schedule.slots.every((s) => !s.selectable)) && (
+                                            <div className="grid gap-2.5 rounded-xl border border-[#f0d59b] bg-[#fff9ea] p-4" role="region" aria-label="Suggested alternative time slots">
+                                                <div className="text-sm font-semibold text-[#855800]">
+                                                    {schedule.slots.every((s) => !s.selectable)
+                                                        ? "All time slots for this date are unavailable — suggested alternative slots:"
+                                                        : "Some slots have reached their booking limit — available alternative slots:"}
+                                                </div>
+                                                {schedule.suggestedAlternatives?.length > 0 ? (
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {schedule.suggestedAlternatives.map((alt) => {
+                                                            const [altTitle, altTime] = inspectionWindow(alt.value, alt.label);
+                                                            return (
+                                                                <Button
+                                                                    key={`${alt.date}-${alt.value}`}
+                                                                    type="button"
+                                                                    variant="outline"
+                                                                    className="min-h-9 bg-white px-3 text-xs"
+                                                                    onClick={() => {
+                                                                        setError("");
+                                                                        if (alt.date === schedule.date) {
+                                                                            update({ scheduledDate: alt.date, timeSlot: alt.value });
+                                                                        } else {
+                                                                            pendingSlotPick.current = alt.value;
+                                                                            setSchedule(null);
+                                                                            update({ scheduledDate: alt.date, timeSlot: "" });
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    <span>
+                                                                        {alt.isSameDay ? "Same day" : formatInspectionDate(alt.date)} · {altTitle} ({altTime})
+                                                                        {alt.remaining !== null ? ` · ${alt.remaining} left` : ""}
+                                                                    </span>
+                                                                </Button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <p className="text-xs text-muted-foreground">Try picking a later date from the calendar above.</p>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
                                 )}
                             <div className="field">
                                 <label htmlFor="bk-notes">Additional notes for the inspector (optional)</label>
@@ -429,7 +494,7 @@ export function CustomerBookServicePage() {
                                     [Package, "Service package", `${selectedPackage.name} · ${formatCurrency(selectedPricing?.finalPrice ?? selectedPackage.basePrice, selectedPackage.currency)}`, 0],
                                     [MapPin, "Service address", location.formattedAddress, 1],
                                     [CalendarDays, "Preferred inspection date", formatInspectionDate(form.scheduledDate), 2],
-                                    [Clock3, "Preferred time", formatInspectionWindow(form.timeSlot), 2]
+                                    [Clock3, "Preferred time", formatInspectionWindow(form.timeSlot, schedule?.slots.find((s) => s.value === form.timeSlot)?.label), 2]
                                 ].map(([Icon, label, value, index]) => (
                                     <div key={label} className="flex items-start gap-3 py-3">
                                         <Icon size={17} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />

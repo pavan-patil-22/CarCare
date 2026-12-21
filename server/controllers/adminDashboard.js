@@ -64,6 +64,7 @@ const ADMIN_AUDIT_EVENTS = [
     "quotation_rejected",
     "service_completed",
     "booking_cancelled",
+    "booking_slots_updated",
     "enquiry_reply_accepted",
     "enquiry_reply_unconfirmed"
 ];

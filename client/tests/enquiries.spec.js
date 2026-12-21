@@ -90,4 +90,18 @@ test("admin can set, move, save and clear a service area", async ({ page, contex
     await page.getByRole("button", { name: "Clear pin" }).click();
     await save.click();
     await expect(page.getByRole("status")).toHaveText("Service coverage updated.");
+
+    // Admin manages booking time slots and daily limits
+    await page.getByRole("button", { name: "Booking Time Slots", exact: true }).click();
+    await expect(page.getByText("Booking Time Slots & Daily Limits")).toBeVisible();
+    await page.getByRole("button", { name: /Add Time Slot/ }).click();
+    await page.locator("#slot-label-3").fill("Evening Express");
+    await page.locator("#slot-limit-3").fill("2");
+    await page.getByRole("button", { name: "Save Booking Time Slots" }).click();
+    await expect(page.getByRole("dialog", { name: "Success", exact: true })).toBeVisible();
+    await page.getByRole("dialog", { name: "Success", exact: true }).getByRole("button", { name: "Close" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "Booking Time Slots", exact: true }).click();
+    await expect(page.locator("#slot-label-3")).toHaveValue("Evening Express");
+    await expect(page.locator("#slot-limit-3")).toHaveValue("2");
 });

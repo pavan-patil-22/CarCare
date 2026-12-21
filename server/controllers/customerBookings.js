@@ -24,7 +24,7 @@ import {
 import { enrichInvoices, sendInvoicePdfResponse, serializeInvoiceSummary } from "../services/invoicePdf.js";
 import { getBookingQuote } from "../services/bookingQuote.js";
 import { audit, condition, fail, sign } from "../utills/auth.js";
-import { inspectionSchedule, isBookingDate } from "../utills/bookingSchedule.js";
+import { computeLiveSchedule, isBookingDate } from "../utills/bookingSchedule.js";
 import { isInServiceArea } from "../utills/geo.js";
 import { decryptSecret, encryptSecret } from "../utills/mfa.js";
 import { resolvePackagePricing } from "../utills/packagePricing.js";
@@ -254,12 +254,12 @@ export const customerBookingHandlers = ({ config, send }) => ({
         return res.json({ items: await hydrateBookings(bookings, config.secret) });
     },
 
-    schedule: (req, res) => {
+    schedule: async (req, res) => {
         const { date } = req.query;
         if (date !== undefined && !isBookingDate(date)) {
             return fail(res, 400, "INVALID_SCHEDULE", "Choose a valid inspection date.");
         }
-        return res.json(inspectionSchedule(date));
+        return res.json(await computeLiveSchedule(date));
     },
 
     checkCoverage: async (req, res) => {
@@ -272,8 +272,20 @@ export const customerBookingHandlers = ({ config, send }) => ({
         if (!isBookingDate(input.scheduledDate)) {
             return fail(res, 400, "INVALID_SCHEDULE", "Choose a valid inspection date.");
         }
-        const { slots } = inspectionSchedule(input.scheduledDate);
-        if (!slots.some((slot) => slot.value === input.timeSlot && slot.selectable)) {
+        const preflightSchedule = await computeLiveSchedule(input.scheduledDate);
+        const preflightSlot = preflightSchedule.slots.find((slot) => slot.value === input.timeSlot);
+        if (!preflightSlot) {
+            return fail(res, 400, "INVALID_SCHEDULE", "Selected inspection window is unavailable. Choose another time.");
+        }
+        if (preflightSlot.isFull) {
+            return res.status(409).json({
+                success: false,
+                code: "SLOT_FULL",
+                message: "The booking limit for this time slot has been reached. Please select one of the suggested alternative slots.",
+                suggestedAlternatives: preflightSchedule.suggestedAlternatives
+            });
+        }
+        if (!preflightSlot.selectable) {
             return fail(res, 400, "INVALID_SCHEDULE", "This inspection window has passed. Choose a later time.");
         }
 
@@ -304,7 +316,25 @@ export const customerBookingHandlers = ({ config, send }) => ({
 
         const created = await mongoose.connection.transaction(async (session) => {
             const coverage = await readServiceCoverage(session);
-            if (!isInServiceArea(input.location, coverage)) return null;
+            if (!isInServiceArea(input.location, coverage)) {
+                return { error: { status: 400, code: "OUTSIDE_SERVICE_AREA", message: "Sorry, we don’t serve this area yet. We hope to be here soon." } };
+            }
+
+            const liveSchedule = await computeLiveSchedule(input.scheduledDate, { session });
+            const chosenSlot = liveSchedule.slots.find((slot) => slot.value === input.timeSlot);
+            if (!chosenSlot || !chosenSlot.selectable) {
+                if (chosenSlot?.isFull) {
+                    return {
+                        error: {
+                            status: 409,
+                            code: "SLOT_FULL",
+                            message: "The booking limit for this time slot has been reached. Please select one of the suggested alternative slots.",
+                            suggestedAlternatives: liveSchedule.suggestedAlternatives
+                        }
+                    };
+                }
+                return { error: { status: 400, code: "INVALID_SCHEDULE", message: "Selected inspection window is unavailable. Choose another time." } };
+            }
 
             if (input.saveAddress) {
                 const addressCount = await CustomerAddress.countDocuments({ userId: req.user._id }).session(session);
@@ -400,8 +430,17 @@ export const customerBookingHandlers = ({ config, send }) => ({
             return booking.toObject();
         });
 
-        if (!created) {
-            return fail(res, 400, "OUTSIDE_SERVICE_AREA", "Sorry, we don’t serve this area yet. We hope to be here soon.");
+        if (!created || created.error) {
+            const errInfo = created?.error ?? { status: 400, code: "OUTSIDE_SERVICE_AREA", message: "Sorry, we don’t serve this area yet. We hope to be here soon." };
+            if (errInfo.code === "SLOT_FULL") {
+                return res.status(409).json({
+                    success: false,
+                    code: errInfo.code,
+                    message: errInfo.message,
+                    suggestedAlternatives: errInfo.suggestedAlternatives || []
+                });
+            }
+            return fail(res, errInfo.status, errInfo.code, errInfo.message);
         }
 
         await audit("service_booking_created", req.user._id, {

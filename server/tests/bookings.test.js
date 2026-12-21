@@ -70,6 +70,7 @@ const createBrowser = (api, origin) => {
         post: (ep, body) => json("POST", ep, body),
         postForm,
         patch: (ep, body) => json("PATCH", ep, body),
+        put: (ep, body) => json("PUT", ep, body),
         del: (ep) => json("DELETE", ep)
     };
 };
@@ -533,4 +534,65 @@ test("customer booking, saved default address, nearby inspector routing, and Rap
     assert.equal((await near.browser.post(`/inspector/assignments/${offer4.id}/report`, { otp: otp4, findings: "Checked vehicle 4 cleanly.", requiresParts: false, estimatedLaborCost: 0 })).status, 200);
     const endStatus = await StaffProfile.findOne({ employeeId: near.staff.employeeId }).lean();
     assert.equal(endStatus.availabilityStatus, "available");
+
+    // Admin manages booking time slots & daily booking limits -> full slot suggests alternative available slots
+    const initSlots = await admin.get("/admin/settings/booking-slots");
+    assert.equal(initSlots.status, 200);
+    assert.equal(initSlots.body.slots.length, 3);
+
+    const saveSlotsRes = await admin.put("/admin/settings/booking-slots", {
+        slots: [
+            { value: "09:00-12:00", label: "Morning", maxBookings: 1, isActive: true },
+            { value: "12:00-15:00", label: "Early afternoon", maxBookings: 5, isActive: true },
+            { value: "15:00-18:00", label: "Late afternoon", maxBookings: null, isActive: true },
+            { value: "18:00-20:00", label: "Evening", maxBookings: 1, isActive: true }
+        ]
+    });
+    assert.equal(saveSlotsRes.status, 200);
+    assert.equal(saveSlotsRes.body.slots.length, 4);
+
+    const targetSlotDate = futureDate(6);
+    const firstSlotBooking = await customer.post("/customer/bookings", {
+        vehicleId: veh.body.vehicle.id,
+        packageId: pkg.body.servicePackage.id,
+        location: loc,
+        scheduledDate: targetSlotDate,
+        timeSlot: "09:00-12:00"
+    });
+    assert.equal(firstSlotBooking.status, 201);
+
+    const schedAfterFill = await customer.get(`/customer/bookings/schedule?date=${targetSlotDate}`);
+    assert.equal(schedAfterFill.status, 200);
+    const morningSlot = schedAfterFill.body.slots.find((s) => s.value === "09:00-12:00");
+    assert.equal(morningSlot.isFull, true);
+    assert.equal(morningSlot.selectable, false);
+    assert.equal(morningSlot.remaining, 0);
+    assert.ok(schedAfterFill.body.suggestedAlternatives.some((a) => a.value === "18:00-20:00" && a.isSameDay === true));
+
+    const blockedRes = await customer.post("/customer/bookings", {
+        vehicleId: veh.body.vehicle.id,
+        packageId: pkg.body.servicePackage.id,
+        location: loc,
+        scheduledDate: targetSlotDate,
+        timeSlot: "09:00-12:00"
+    });
+    assert.equal(blockedRes.status, 409);
+    assert.equal(blockedRes.body.code, "SLOT_FULL");
+    assert.ok(blockedRes.body.suggestedAlternatives.some((a) => a.value === "18:00-20:00"));
+
+    // Picking suggested custom Evening slot succeeds
+    const altSlotRes = await customer.post("/customer/bookings", {
+        vehicleId: veh.body.vehicle.id,
+        packageId: pkg.body.servicePackage.id,
+        location: loc,
+        scheduledDate: targetSlotDate,
+        timeSlot: "18:00-20:00"
+    });
+    assert.equal(altSlotRes.status, 201);
+
+    // Cancelling frees the 09:00-12:00 slot capacity again
+    await customer.post(`/customer/bookings/${firstSlotBooking.body.booking.id}/cancel`, { reason: "Reschedule" });
+    const schedAfterCancel = await customer.get(`/customer/bookings/schedule?date=${targetSlotDate}`);
+    assert.equal(schedAfterCancel.body.slots.find((s) => s.value === "09:00-12:00").isFull, false);
+    assert.equal(schedAfterCancel.body.slots.find((s) => s.value === "09:00-12:00").remaining, 1);
 });

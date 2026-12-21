@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { KeyRound, Laptop, Mail, MapPin, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
+import { Clock, KeyRound, Laptop, Mail, MapPin, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
 import { toast } from "@/components/AppAlerts";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Input, Loading, RequiredMark } from "@/components/ui/primitives";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { api } from "@/lib/api";
+import { BookingSlotsSettings } from "./BookingSlotsSettings";
 import { formatDate } from "./constants";
 import { ServiceCoverageSettings } from "./ServiceCoverageSettings";
 
@@ -220,6 +221,7 @@ export function AdminSettingsPage() {
 
     const tabs = [
         ["coverage", "Service Coverage", MapPin],
+        ["slots", "Booking Time Slots", Clock],
         ["profile", "Profile & Email", UserRound],
         ["password", "Password", KeyRound],
         ["mfa", "MFA & Recovery", ShieldCheck],
@@ -237,6 +239,7 @@ export function AdminSettingsPage() {
             </div>
 
             {tab === "coverage" && <ServiceCoverageSettings />}
+            {tab === "slots" && <BookingSlotsSettings />}
 
             {tab === "profile" && (
                 <div className="grid gap-6 lg:grid-cols-2">

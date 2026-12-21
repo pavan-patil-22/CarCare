@@ -11,9 +11,9 @@ import { adminVehicleHandlers } from "../controllers/adminVehicles.js";
 import { adminHistoryHandlers } from "../controllers/adminHistory.js";
 import { adminReportHandlers } from "../controllers/adminReports.js";
 import { enquiryHandlers } from "../controllers/enquiries.js";
-import { getServiceSettings, setServiceSettings } from "../controllers/adminServiceSettings.js";
+import { getBookingSlots, getServiceSettings, setBookingSlots, setServiceSettings } from "../controllers/adminServiceSettings.js";
 import { enquiryReplyInput } from "../validators/enquiries.js";
-import { serviceRadiusInput } from "../validators/bookings.js";
+import { bookingSlotsInputSchema, serviceRadiusInput } from "../validators/bookings.js";
 import { handleImageUpload, handleMultiImageUpload } from "../middleware/upload.js";
 import { validate } from "../validators/auth.js";
 import {
@@ -66,6 +66,7 @@ export const createAdminRouter = (dependencies) => {
     router.get("/dashboard/inspectors", dashboard.inspectors);
     router.get("/enquiries", enquiries.list);
     router.get("/settings/service", getServiceSettings);
+    router.get("/settings/booking-slots", getBookingSlots);
 
     // Service requests history & invoices
     router.get("/service-requests", history.listServiceRequests);
@@ -121,6 +122,7 @@ export const createAdminRouter = (dependencies) => {
     router.use(requireCsrf(config));
     router.post("/enquiries/:id/reply-email", validate(enquiryReplyInput), enquiries.reply);
     router.patch("/settings/service", validate(serviceRadiusInput), setServiceSettings);
+    router.put("/settings/booking-slots", validate(bookingSlotsInputSchema), setBookingSlots);
     router.post("/vehicles/suggestions/:id/dismiss", validate(dismissSuggestionSchema), vehicles.dismissSuggestion);
 
     // Admin profile & security mutations
